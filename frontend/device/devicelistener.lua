@@ -18,6 +18,9 @@ function DeviceListener:onToggleNightMode()
     -- Make sure CRe will bypass the call cache
     if self.ui and self.ui.document and self.ui.document.provider == "crengine" then
         self.ui.document:resetCallCache()
+        if Device:isAndroidHome() and self.ui.typeset and self.ui.typeset.css and self.ui.styletweak then
+            self.ui:handleEvent(Event:new("ApplyStyleSheet"))
+        end
         if self.ui.highlight then
             self.ui.highlight:setSelectionColor()
         end

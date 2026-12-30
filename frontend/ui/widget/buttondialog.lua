@@ -111,14 +111,9 @@ function ButtonDialog:init()
         end
     end
 
-    local background = Blitbuffer.COLOR_WHITE
-    local separator_color = Blitbuffer.COLOR_GRAY
-    if Device:isAndroid() and Screen:isColorEnabled() then
-        background = Blitbuffer.ColorRGB32(250, 246, 235, 255)
-        separator_color = Blitbuffer.ColorRGB32(178, 171, 155, 255)
-    end
+    local separator_color = self.reading_panel and Blitbuffer.Color8(Screen.night_mode and 191 or 215) or Blitbuffer.COLOR_GRAY
     self.buttontable = ButtonTable:new{
-        default_background = background,
+        default_background = Blitbuffer.COLOR_WHITE,
         separator_color = separator_color,
         buttons = self.buttons,
         width = self.width - 2*Size.border.window - 2*Size.padding.button,
@@ -246,7 +241,8 @@ function ButtonDialog:init()
         alpha = self.alpha,
         anchor = self.anchor,
         FrameContainer:new{
-            background = background,
+            background = Blitbuffer.COLOR_WHITE,
+            color = self.reading_panel and Blitbuffer.Color8(Screen.night_mode and 154 or 164) or Blitbuffer.COLOR_BLACK,
             bordersize = Size.border.window,
             radius = Size.radius.window,
             padding = Size.padding.button,

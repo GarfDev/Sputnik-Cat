@@ -1,0 +1,3 @@
+<permissions>
+  <library name="org.garfreader.platform" file="/system/framework/org.garfreader.platform.jar" />
+</permissions>

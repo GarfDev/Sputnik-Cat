@@ -389,8 +389,8 @@ end
 -- The band of a page about someone: the way back, a piece in a white circle, the name, a line about them and a state with a dot, such as online.
 function Page:paint_hero(bb, hero)
     local height = self:px(HERO_H)
-    bb:paintRect(0, 0, self.width, height, BLACK)
-    Draw.icon(bb, "back", self:px(26), self:px(32), self:px(24), WHITE)
+    bb:paintRect(0, 0, self.width, height, Screen.night_mode and Draw.night_panel or BLACK)
+    Draw.icon(bb, "back", self:px(26), self:px(32), self:px(24), Screen.night_mode and Draw.night_ink or WHITE)
     self:add_hit(0, 0, self:px(80), self:px(60), function() UIManager:close(self) end, true)
     local radius = self:px(40)
     local cx, cy = self:px(44) + radius, self:px(30) + radius
@@ -399,11 +399,11 @@ function Page:paint_hero(bb, hero)
     BoardScreen.paint_piece_fit(bb, BoardScreen.piece_set, hero.piece or "n", cx, cy, math.floor(radius * 1.35))
     local x = cx + radius + self:px(18)
     local w = self.width - x - self:px(MARGIN)
-    self:paint_text(bb, hero.title, BOLD, 26, x, self:px(36), w, self:px(36), "left", WHITE)
-    self:paint_text(bb, hero.detail, REGULAR, 15, x, self:px(72), w, self:px(24), "left", Style.PALE)
+    self:paint_text(bb, hero.title, BOLD, 26, x, self:px(36), w, self:px(36), "left", Screen.night_mode and Draw.night_ink or WHITE)
+    self:paint_text(bb, hero.detail, REGULAR, 15, x, self:px(72), w, self:px(24), "left", Screen.night_mode and GRAY or Style.PALE)
     if hero.note then
-        bb:paintCircle(x + self:px(5), self:px(110), self:px(5), WHITE)
-        self:paint_text(bb, hero.note, BOLD, 14, x + self:px(16), self:px(98), w - self:px(16), self:px(24), "left", WHITE)
+        bb:paintCircle(x + self:px(5), self:px(110), self:px(5), Screen.night_mode and Draw.night_ink or WHITE)
+        self:paint_text(bb, hero.note, BOLD, 14, x + self:px(16), self:px(98), w - self:px(16), self:px(24), "left", Screen.night_mode and Draw.night_ink or WHITE)
     end
 end
 
@@ -414,12 +414,12 @@ function Page:paint_header(bb)
     end
     local height = self:px(Style.BAND)
     local back = self:px(52)
-    bb:paintRect(0, 0, self.width, height, BLACK)
-    Draw.icon(bb, "back", self:px(26), math.floor(height / 2), self:px(24), WHITE)
+    bb:paintRect(0, 0, self.width, height, Screen.night_mode and Draw.night_panel or BLACK)
+    Draw.icon(bb, "back", self:px(26), math.floor(height / 2), self:px(24), Screen.night_mode and Draw.night_ink or WHITE)
     local subtitle_w = self.subtitle and self:px(170) or 0
-    self:paint_text(bb, self.title, BOLD, Style.TITLE, back, 0, self.width - back - subtitle_w - self:px(MARGIN), height, "left", WHITE)
+    self:paint_text(bb, self.title, BOLD, Style.TITLE, back, 0, self.width - back - subtitle_w - self:px(MARGIN), height, "left", Screen.night_mode and Draw.night_ink or WHITE)
     if self.subtitle then
-        self:paint_text(bb, self.subtitle, REGULAR, 15, self.width - subtitle_w - self:px(MARGIN), 0, subtitle_w, height, "right", Style.PALE)
+        self:paint_text(bb, self.subtitle, REGULAR, 15, self.width - subtitle_w - self:px(MARGIN), 0, subtitle_w, height, "right", Screen.night_mode and GRAY or Style.PALE)
     end
     self:add_hit(0, 0, back + self:px(40), height, function() UIManager:close(self) end, true)
 end
@@ -501,7 +501,7 @@ function Page:paint_tile(bb, item, x, y, w, h)
         local border = math.max(1, math.floor(Style.CARD_BORDER * self.scale + 0.5))
         local radius = math.max(1, self:px(Style.CARD_RADIUS) - border)
         local band_h = h - label_h - border
-        if not solid and not item.disabled then
+        if not solid and not item.disabled and not Screen.night_mode then
             bb:paintRoundedRect(x + border, y + border, w - 2 * border, band_h, Style.PALE, radius)
             bb:paintRect(x + border, y + border + band_h - radius, w - 2 * border, radius, Style.PALE)
         end
@@ -689,9 +689,15 @@ function Page:paint_line(bb, row, y, h)
         local fg, sub = BLACK, GRAY
         local cx, cy = math.floor(self.width / 2), hero_y + radius + self:px(4)
         if row.band then
-            bb:paintRect(0, 0, self.width, y + h, BLACK)
-            fg, sub = WHITE, Style.PALE
-            bb:paintCircle(cx, cy, radius, WHITE)
+            if Screen.night_mode then
+                bb:paintRect(0, 0, self.width, y + h, Style.PAPER)
+                bb:paintCircle(cx, cy, radius, Draw.night_accent)
+                fg, sub = Draw.night_ink, GRAY
+            else
+                bb:paintRect(0, 0, self.width, y + h, BLACK)
+                fg, sub = WHITE, Style.PALE
+                bb:paintCircle(cx, cy, radius, WHITE)
+            end
         elseif row.card then
             local shadow = self:px(Style.CARD_SHADOW)
             Draw.card(bb, self:px(40), y + self:px(10), self.width - self:px(80) - shadow, h - self:px(20) - shadow, self.scale)
@@ -707,7 +713,7 @@ function Page:paint_line(bb, row, y, h)
             local BoardScreen = require("ink_knight/ui/board_screen")
             BoardScreen.paint_piece_fit(bb, BoardScreen.piece_set, row.piece, cx, cy, math.floor(radius * 1.3))
         else
-            self:paint_text(bb, row.icon, SYMBOLS, 82, 0, cy - radius, self.width, 2 * radius, "center", row.card and WHITE or BLACK)
+            self:paint_text(bb, row.icon, SYMBOLS, 82, 0, cy - radius, self.width, 2 * radius, "center", (row.card or (row.band and Screen.night_mode)) and WHITE or BLACK)
         end
         self:paint_text(bb, row.text, BOLD, 26, x, hero_y + self:px(116), w, self:px(40), "center", fg)
         local line = hero_y + self:px(156)

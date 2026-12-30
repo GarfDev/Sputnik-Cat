@@ -119,7 +119,7 @@ function FileManager:setupLayout()
         show_parent = self.show_parent,
         fullscreen = "true",
         align = "center",
-        title = Device:isAndroidHome() and self.title == "KOReader" and "GarfReader" or self.title,
+        title = Device:isAndroidHome() and self.title == "KOReader" and "Sputnik Cat" or self.title,
         title_top_padding = Screen:scaleBySize(6),
         subtitle = "",
         subtitle_truncate_left = true,
@@ -355,14 +355,11 @@ function FileManager:setupLayout()
         self.home_screen = nil
     end
 
-    local warm = Screen:isColorEnabled() and (Device:isAndroid() or G_reader_settings:isTrue("android_warm_theme"))
-    local bg = warm and Blitbuffer.ColorRGB32(250, 246, 235, 255) or Blitbuffer.COLOR_WHITE
-
     local active_view = (self.home_screen and not self.showing_folder_browser) and self.home_screen or file_chooser
     local fm_ui = FrameContainer:new{
         padding = 0,
         bordersize = 0,
-        background = bg,
+        background = Blitbuffer.COLOR_WHITE,
         active_view,
     }
     self.fm_ui = fm_ui
@@ -930,7 +927,7 @@ FileManager.onBookMetadataChanged = FileManager.onRefresh
 
 function FileManager:onHome()
     UIManager:setSuspendRepaints(false)
-    if self.home_screen and self.showing_folder_browser then
+    if self.home_screen then
         self:showHomeScreen()
         return true
     end

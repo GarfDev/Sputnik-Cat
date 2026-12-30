@@ -24,7 +24,7 @@ local stylesheet = [[
 div.logo { float: right; }
 div.logo > img { height: 4em; }
 h1 { page-break-before: avoid; margin-bottom: 1em; text-transform: uppercase; }
-h2 { background-color: black; color: white; text-align: center; page-break-after: avoid; text-transform: uppercase; }
+h2 { text-align: left; page-break-after: avoid; font-size: 1.25em; margin-top: 1.2em; }
 
 hr { margin: 1em 20%; }
 div.generated { font-size: x-small; }

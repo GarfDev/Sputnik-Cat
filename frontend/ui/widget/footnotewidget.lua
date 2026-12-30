@@ -280,6 +280,9 @@ function FootnoteWidget:init()
 
     local css = T(PAGE_CSS, "0", html_right_margin, "0", html_left_margin, -- top right bottom left
                     self.font_face, font_css, DEFAULT_CSS, text_align_css)
+    if Device:isAndroidHome() then
+        css = css .. "\n" .. require("ui/readingpalette").popup(Screen.night_mode)
+    end
     if self.css then -- add any provided css
         css = css .. "\n" .. self.css
     end
@@ -306,8 +309,8 @@ function FootnoteWidget:init()
     -- would be too large for our top padding. Also, MuPDF will often
     -- let some blank area at bottom with its line layout and page
     -- breaking algorithms, which will visually add to the bottom padding.
-    local padding_top = Size.padding.large
-    local padding_bottom = Size.padding.large
+    local padding_top = Device:isAndroidHome() and Screen:scaleBySize(16) or Size.padding.large
+    local padding_bottom = Device:isAndroidHome() and Screen:scaleBySize(14) or Size.padding.large
     local htmlwidget_height = self.height - padding_top - padding_bottom
 
     -- We always get balanced XHTML from crengine for HTML snippets, so we
@@ -326,9 +329,10 @@ function FootnoteWidget:init()
     }
 
     -- We only want a top border, so use a LineWidget for that
-    local top_border_size = Size.line.thick
+    local top_border_size = Device:isAndroidHome() and Size.line.medium or Size.line.thick
     local vgroup = VerticalGroup:new{
         LineWidget:new{
+            background = Device:isAndroidHome() and Blitbuffer.Color8(134) or Blitbuffer.COLOR_BLACK,
             dimen = Geom:new{
                 w = self.width,
                 h = top_border_size,

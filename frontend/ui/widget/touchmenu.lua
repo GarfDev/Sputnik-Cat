@@ -145,15 +145,10 @@ function TouchMenuItem:init()
         },
     }
 
-    local warm = (Device:isAndroid() or G_reader_settings:isTrue("android_warm_theme")) and Screen:isColorEnabled()
-    local item_bg = warm and Blitbuffer.ColorRGB32(250, 246, 235, 255) or Blitbuffer.COLOR_WHITE
-    self._warm_bg = item_bg
-    self._warm_focus = warm and Blitbuffer.ColorRGB32(91, 103, 57, 255) or Blitbuffer.COLOR_BLACK
-
     self._underline_container = UnderlineContainer:new{
         vertical_align = "center",
         focus_linesize = Size.line.focus_row,
-        background = item_bg,
+        background = Blitbuffer.COLOR_WHITE,
         dimen = self.dimen:copy(),
         line_width = self.item_frame:getSize().w, -- we'll draw a shorter line
         self.item_frame,
@@ -174,13 +169,13 @@ function TouchMenuItem:repaintFocusIndicator(bb)
 end
 
 function TouchMenuItem:onFocus()
-    self._underline_container.color = self._warm_focus or Blitbuffer.COLOR_BLACK
+    self._underline_container.color = Blitbuffer.COLOR_BLACK
     self._underline_container.focused = true
     return true
 end
 
 function TouchMenuItem:onUnfocus()
-    self._underline_container.color = self._warm_bg or Blitbuffer.COLOR_WHITE
+    self._underline_container.color = Blitbuffer.COLOR_WHITE
     self._underline_container.focused = false
     return true
 end
@@ -333,6 +328,8 @@ function TouchMenuBar:init()
         local ib = IconButton:new{
             show_parent = self.show_parent,
             icon = v,
+            alpha = Screen:isColorEnabled() and
+                (Device:isAndroid() or G_reader_settings:isTrue("android_warm_theme")),
             width = icon_width,
             height = icon_height,
             callback = nil,
@@ -452,6 +449,23 @@ function TouchMenuBar:init()
         },
     }
     self.dimen = Geom:new{ x = 0, y = 0, w = self.width, h = self.height }
+end
+
+-- The active tab is indicated by a short sage line at night. Leave the
+-- original geometry and touch zones alone, including the mirrored layout.
+local night_rule = Blitbuffer.Color8(189)
+local active_tab = Blitbuffer.ColorRGB32(191,214,152,255):invert()
+function TouchMenuBar:paintTo(bb, x, y)
+    local night = Screen.night_mode
+    local rule = night and night_rule or Blitbuffer.COLOR_BLACK
+    self.bar_sep.background = rule
+    for _, sep in ipairs(self.icon_seps) do sep.background = rule end
+    InputContainer.paintTo(self, bb, x, y)
+    local segment = self.bar_sep.empty_segments[1]
+    if night and segment then
+        local inset = Screen:scaleBySize(10)
+        bb:paintRectRGB32(x + segment.s + inset, y + self.height, segment.e-segment.s-2*inset, Size.line.thick, active_tab)
+    end
 end
 
 function TouchMenuBar:switchToTab(index)
@@ -638,19 +652,11 @@ function TouchMenu:init()
         }
     }
 
-    local menu_bg = Blitbuffer.COLOR_WHITE
-    local split_bg = self.split_color
-    if Device:isAndroid() and Screen:isColorEnabled()
-        or Screen:isColorEnabled() and G_reader_settings:isTrue("android_warm_theme") then
-        menu_bg = Blitbuffer.ColorRGB32(250, 246, 235, 255)
-        split_bg = Blitbuffer.ColorRGB32(178, 171, 155, 255)
-    end
-    self.split_color = split_bg
     self.menu_frame = FrameContainer:new{
         padding = self.padding,
         padding_top = 0, -- ensured by TouchMenuBar
         bordersize = self.bordersize,
-        background = menu_bg,
+        background = Blitbuffer.COLOR_WHITE,
         -- menubar and footer will be inserted in
         -- item_group in updateItems
         self.item_group,
@@ -684,6 +690,11 @@ function TouchMenu:init()
     self.max_per_page = math.floor(items_height / (self.item_height + self.split_height))
 
     self.bar:switchToTab(self.last_index or 1)
+end
+
+function TouchMenu:paintTo(bb, x, y)
+    self.menu_frame.color = Screen.night_mode and night_rule or Blitbuffer.COLOR_BLACK
+    FocusManager.paintTo(self, bb, x, y)
 end
 
 function TouchMenu:updateItems(target_page, target_item_id)

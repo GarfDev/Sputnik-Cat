@@ -1,0 +1,265 @@
+--- a/frontend/device/android/device.lua
++++ b/frontend/device/android/device.lua
+@@ -93,7 +93,7 @@
+     isHapticFeedbackEnabled = yes,
+     isDefaultFullscreen = function() return android.app.activity.sdkVersion >= 19 end,
+     hasClipboard = yes,
+-    hasOTAUpdates = android.ota.isEnabled,
++    hasOTAUpdates = no,
+     hasOTARunning = function() return android.ota.isRunning end,
+     hasFastWifiStatusQuery = yes,
+     hasSystemFonts = yes,
+@@ -145,6 +145,20 @@
+                 or ev.code == C.APP_CMD_INIT_WINDOW
+                 or ev.code == C.APP_CMD_WINDOW_REDRAW_NEEDED then
+                 this.device.screen:_updateWindow()
++                if ev.code == C.APP_CMD_GAINED_FOCUS and UIManager then
++                    UIManager:nextTick(function()
++                        if android.takeReaderHome() then
++                            UIManager:sendEvent(Event:new("Home"))
++                        else
++                            local fm = package.loaded["apps/filemanager/filemanager"]
++                            local ui = fm and fm.instance
++                            if ui and ui.home_screen and not ui.showing_folder_browser then
++                                ui.home_screen:buildUI()
++                                UIManager:setDirty(ui, "ui")
++                            end
++                        end
++                    end)
++                end
+             elseif ev.code == C.APP_CMD_LOST_FOCUS
+                 or ev.code == C.APP_CMD_TERM_WINDOW then
+                 this.device.input:resetState()
+@@ -166,6 +180,9 @@
+                 end
+                 -- to-do: keyboard connected, disconnected
+             elseif ev.code == C.APP_CMD_RESUME then
++                if android.takeReaderHome() then
++                    UIManager:nextTick(function() UIManager:sendEvent(Event:new("Home")) end)
++                end
+                 if not android.prop.brokenLifecycle then
+                     UIManager:broadcastEvent(Event:new("Resume"))
+                 end
+@@ -214,13 +231,6 @@
+                 UIManager:broadcastEvent(Event:new("Charging"))
+             elseif ev.code == C.AEVENT_POWER_DISCONNECTED then
+                 UIManager:broadcastEvent(Event:new("NotCharging"))
+-            elseif ev.code == C.AEVENT_DOWNLOAD_COMPLETE then
+-                android.ota.isRunning = false
+-                if android.isResumed() then
+-                    self:install()
+-                else
+-                    android.ota.isPending = true
+-                end
+             end
+         end,
+         hasClipboardText = function()
+@@ -278,26 +288,17 @@
+         end
+     end
+ 
+-    -- check if we disable fullscreen support
+-    if G_reader_settings:isTrue("disable_android_fullscreen") then
+-        self:toggleFullscreen()
+-    end
++    android.readerNight(G_reader_settings:isTrue("night_mode"))
+ 
+     -- check if we allow haptic feedback in spite of system settings
+     if G_reader_settings:isTrue("haptic_feedback_override") then
+         android.setHapticOverride(true)
+     end
+ 
+-    -- check if we ignore volume keys and then they're forwarded to system services.
+-    if G_reader_settings:isTrue("android_ignore_volume_keys") then
+-        android.setVolumeKeysIgnored(true)
+-    end
+-
+-    -- check if we ignore the back button completely
+-    if G_reader_settings:isTrue("android_ignore_back_button") then
+-        android.setBackButtonIgnored(true)
+-    end
+-
++    -- In reader mode volume is always a page key, never forwarded to the mixer.
++    android.setVolumeKeysIgnored(false)
++    android.setBackButtonIgnored(false)
++    G_reader_settings:saveSetting("virtual_keyboard_enabled", true)
+     Generic.init(self)
+ end
+ 
+@@ -512,69 +513,12 @@
+ end
+ 
+ function Device:showLightDialog()
+-    -- Delay it until next tick so that the event loop gets a chance to drain the input queue,
+-    -- and consume the APP_CMD_LOST_FOCUS event.
+-    -- This helps prevent ANRs on Tolino (c.f., #6583 & #7552).
+-    UIManager:nextTick(function() self:_showLightDialog() end)
+-end
+-
+-function Device:_showLightDialog()
+-    local title = android.isEink() and _("Frontlight settings") or _("Light settings")
+-    android.lights.showDialog(title, _("Brightness"), _("Warmth"), _("OK"), _("Cancel"))
+-
+-    local action = android.lights.dialogState()
+-    while action == C.ALIGHTS_DIALOG_OPENED do
+-        FFIUtil.usleep(250) -- dont pin the CPU
+-        action = android.lights.dialogState()
+-    end
+-    -- The launcher restores its preview on Cancel without changing PowerD.
+-    if action == C.ALIGHTS_DIALOG_OK then
+-        self.powerd.fl_intensity = self.powerd:frontlightIntensityHW()
+-        self.powerd:_decideFrontlightState()
+-        logger.dbg("Dialog OK, brightness: " .. self.powerd.fl_intensity)
+-        if android.isWarmthDevice() then
+-            self.powerd.fl_warmth = self.powerd:frontlightWarmthHW()
+-            logger.dbg("Dialog OK, warmth: " .. self.powerd.fl_warmth)
+-        end
+-        UIManager:broadcastEvent(Event:new("FrontlightStateChanged"))
+-    end
+-end
+-
+-function Device:download(link, name, ok_text)
+-    local ConfirmBox = require("ui/widget/confirmbox")
+-    local InfoMessage = require("ui/widget/infomessage")
+-    local ok = android.download(link, name)
+-    if ok == C.ADOWNLOAD_EXISTS then
+-        self:install()
+-    elseif ok == C.ADOWNLOAD_OK then
+-        android.ota.isRunning = true
+-        UIManager:show(InfoMessage:new{
+-            text = ok_text,
+-            timeout = 3,
+-        })
+-    elseif ok == C.ADOWNLOAD_FAILED then
+-        UIManager:show(ConfirmBox:new{
+-            text = _("Your device seems to be unable to download packages.\nRetry using the browser?"),
+-            ok_text = _("Retry"),
+-            ok_callback = function() self:openLink(link) end,
+-        })
+-    end
+-end
+-
+-function Device:install()
+-    local ConfirmBox = require("ui/widget/confirmbox")
+-    UIManager:show(ConfirmBox:new{
+-        text = _("Update is ready. Install it now?"),
+-        ok_text = _("Install"),
+-        ok_callback = function()
+-            UIManager:broadcastEvent(Event:new("FlushSettings"))
+-            UIManager:tickAfterNext(function()
+-                android.ota.install()
+-                android.ota.isPending = false
+-            end)
+-        end,
+-    })
+-end
++    Generic.showLightDialog(self)
++end
++
++function Device:download() return false end
++
++function Device:install() return false end
+ 
+ -- todo: Wouldn't we like an android.deviceIdentifier() method, so we can use better default paths?
+ function Device:getDefaultCoverPath()
+--- a/frontend/device/devicelistener.lua
++++ b/frontend/device/devicelistener.lua
+@@ -27,6 +27,7 @@
+     end
+     UIManager:setDirty("all", "full")
+     UIManager:ToggleNightMode(not night_mode)
++    if Device:isAndroidHome() then require("android").readerNight(not night_mode) end
+     G_reader_settings:saveSetting("night_mode", not night_mode)
+ end
+ 
+--- a/frontend/ui/elements/common_settings_menu_table.lua
++++ b/frontend/ui/elements/common_settings_menu_table.lua
+@@ -353,44 +353,7 @@
+         end,
+     }
+ 
+-    -- volume key events
+-    common_settings.android_volume_keys = {
+-        text = _("Volume key page turning"),
+-        checked_func = function() return not android.getVolumeKeysIgnored() end,
+-        callback = function()
+-            local is_ignored = android.getVolumeKeysIgnored()
+-            android.setVolumeKeysIgnored(not is_ignored)
+-            G_reader_settings:saveSetting("android_ignore_volume_keys", not is_ignored)
+-        end,
+-    }
+-
+-    common_settings.android_back_button = {
+-        text = _("Ignore back button completely"),
+-        checked_func = function() return android.isBackButtonIgnored() end,
+-        callback = function()
+-            local is_ignored = android.isBackButtonIgnored()
+-            android.setBackButtonIgnored(not is_ignored)
+-            G_reader_settings:saveSetting("android_ignore_back_button", not is_ignored)
+-        end,
+-    }
+-
+-    -- ignore battery optimization
+-    if Device.firmware_rev >= 23 and not Device:isAndroidHome() then
+-        common_settings.ignore_battery_optimizations = {
+-            text = _("Battery optimizations"),
+-            checked_func = function() return not android.settings.hasPermission("battery") end,
+-            callback = function()
+-                local text = _([[
+-Go to Android battery optimization settings?
+-
+-You will be prompted with a permission management screen.
+-
+-Please don't change any settings unless you know what you're doing.]])
+-
+-                android.settings.requestPermission("battery", text, _("OK"), _("Cancel"))
+-            end,
+-        }
+-    end
++
+ end
+ 
+ common_settings.navigation = {
+--- a/frontend/ui/elements/timeout_android.lua
++++ b/frontend/ui/elements/timeout_android.lua
+@@ -46,22 +46,13 @@
+     android.timeout.set(timeout)
+ end
+ 
+-local function requestWriteSettings()
+-    local text = _([[
+-Allow KOReader to modify system settings?
+-
+-You will be prompted with a permission management screen. You'll need to give KOReader permission and then restart the program.]])
+-
+-    android.settings.requestPermission("settings", text, _("Allow"), _("Cancel"))
+-end
+-
+ local TimeoutHelper = {}
+ 
+ -- timeout menu table
+ function TimeoutHelper:getTimeoutMenuTable()
+     local t = {
+             {
+-                text = _("Use system settings"),
++                text = _("Default delay"),
+                 enabled_func = function() return canModifyTimeout(system) end,
+                 checked_func = function() return timeoutEquals(system) end,
+                 callback = function() saveAndApplyTimeout(system) end
+@@ -116,16 +107,6 @@
+             },
+         }
+ 
+-    if not android.settings.hasPermission("settings") then
+-        table.insert(t, 1, {
+-            text = _("Allow system settings override"),
+-            enabled_func = function() return not android.settings.hasPermission("settings") end,
+-            checked_func = function() return android.settings.hasPermission("settings") end,
+-            callback = function() requestWriteSettings() end,
+-            separator = true,
+-        })
+-    end
+-
+     return {
+         text = _("Screen timeout"),
+         sub_item_table = t

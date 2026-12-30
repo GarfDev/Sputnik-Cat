@@ -1,11 +1,12 @@
 local Blitbuffer = require("ffi/blitbuffer")
 local CanvasContext = require("document/canvascontext")
 local DataStorage = require("datastorage")
+local Device = require("device")
 local Document = require("document/document")
 local FontList = require("fontlist")
 local Geom = require("ui/geometry")
 local RenderImage = require("ui/renderimage")
-local Screen = require("device").screen
+local Screen = Device.screen
 local buffer = require("string.buffer")
 local ffi = require("ffi")
 local C = ffi.C
@@ -29,7 +30,7 @@ local CreDocument = Document:extend{
     _smooth_scaling = false,
     _nightmode_images = true,
 
-    default_font = "Noto Serif",
+    default_font = Device:isAndroidHome() and "Source Serif 4" or "Noto Serif",
     monospace_font = "Droid Sans Mono",
     header_font = "Noto Sans",
 
@@ -1366,7 +1367,12 @@ function CreDocument:setCJKWidthScaling(value)
     self._document:setIntProperty("crengine.style.cjk.width.scale.percent", value or 100)
 end
 
-function CreDocument:setStyleSheet(new_css_file, appended_css_content )
+local ReadingPalette = require("ui/readingpalette")
+
+function CreDocument:setStyleSheet(new_css_file, appended_css_content)
+    if Device:isAndroidHome() and new_css_file and new_css_file ~= "" then
+        appended_css_content = ReadingPalette.css(Screen.night_mode, self._nightmode_images) .. "\n" .. (appended_css_content or "")
+    end
     logger.dbg("CreDocument: set style sheet:",
         new_css_file and new_css_file or "no file",
         appended_css_content and "and appended content ("..#appended_css_content.." bytes)" or "(no appended content)")

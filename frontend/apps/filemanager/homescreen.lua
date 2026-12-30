@@ -13,6 +13,8 @@ local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local IconButton = require("ui/widget/iconbutton")
+local Cover = require("ui/shelfcover")
+local BookInfo = require("apps/filemanager/filemanagerbookinfo")
 local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
@@ -34,14 +36,37 @@ local T = require("ffi/util").template
 
 local Screen = Device.screen
 
-local PARCHMENT_BG = Blitbuffer.ColorRGB32(250, 246, 235, 255)
-local CARD_BG = Blitbuffer.ColorRGB32(255, 253, 247, 255)
-local COVER_FALLBACK_BG = Blitbuffer.ColorRGB32(236, 230, 212, 255)
-local TAUPE_BORDER = Blitbuffer.ColorRGB32(178, 171, 155, 255)
-local OLIVE_ACCENT = Blitbuffer.ColorRGB32(91, 103, 57, 255)
-local MUTED_TEXT = Blitbuffer.ColorRGB32(110, 104, 92, 255)
-local CREAM_INK = Blitbuffer.ColorRGB32(250, 246, 235, 255)
-local CREAM_MUTED = Blitbuffer.ColorRGB32(226, 220, 205, 255)
+-- Colors for a single home layout. Android inverts the rendered surface
+-- at presentation time. Supply the inverse of each requested night color.
+local function rgb(r, g, b)
+    local color = Blitbuffer.ColorRGB32(r, g, b, 255)
+    return Screen.night_mode and color:invert() or color
+end
+local PANEL, BORDER, INK, SECONDARY, ACCENT, BUTTON_INK, TRACK, COVER_INK, COVER_MUTED
+local function setPalette()
+    local night = Screen.night_mode
+    PANEL = night and Blitbuffer.Color8(226) or Blitbuffer.COLOR_WHITE
+    BORDER = night and Blitbuffer.Color8(195) or Blitbuffer.Color8(207)
+    INK = night and Blitbuffer.Color8(12) or Blitbuffer.COLOR_BLACK
+    SECONDARY = night and Blitbuffer.Color8(67) or Blitbuffer.Color8(98)
+    ACCENT = night and rgb(191,214,152) or rgb(78,95,46)
+    BUTTON_INK = night and Blitbuffer.Color8(229) or Blitbuffer.COLOR_WHITE
+    TRACK = night and Blitbuffer.Color8(178) or Blitbuffer.Color8(225)
+    COVER_INK = rgb(255,252,244)
+    COVER_MUTED = rgb(244,236,219)
+end
+
+-- The stock progress bar paints its fill in grayscale even on RGB screens.
+local ReadingProgress = ProgressWidget:extend{}
+function ReadingProgress:paintTo(bb, x, y)
+    local radius = math.floor(self.height / 2)
+    bb:paintRoundedRect(x,y,self.width,self.height,self.bgcolor,radius)
+    local filled = math.floor(self.width * math.min(1, math.max(0,self.percentage or 0)) + 0.5)
+    if filled > 0 then
+        local start = BD.mirroredUILayout() and x+self.width-filled or x
+        bb:paintRoundedRectRGB32(start,y,filled,self.height,self.fillcolor,math.min(radius, math.floor(filled/2)))
+    end
+end
 
 local BOOK_PALETTES = {
     { bg = Blitbuffer.ColorRGB32(91, 103, 57, 255),  spine = Blitbuffer.ColorRGB32(67, 77, 41, 255) },  -- Deep Olive
@@ -57,7 +82,11 @@ local function paletteForTitle(title)
     for i = 1, #(title or "") do
         sum = (sum * 31 + title:byte(i)) % 997
     end
-    return BOOK_PALETTES[(sum % #BOOK_PALETTES) + 1]
+    local swatch = BOOK_PALETTES[(sum % #BOOK_PALETTES) + 1]
+    if Screen.night_mode then
+        return { bg = swatch.bg:invert(), spine = swatch.spine:invert() }
+    end
+    return swatch
 end
 
 local function buildEditorialCover(book, w, h, title_font_size)
@@ -69,11 +98,11 @@ local function buildEditorialCover(book, w, h, title_font_size)
     local text_w = body_w - 2 * pad
 
     local spine = LineWidget:new{
-        background = pal.spine,
+        background = pal.spine:getColor8(),
         dimen = Geom:new{ w = spine_w, h = h - 2 * Size.border.thin },
     }
     local groove = LineWidget:new{
-        background = CREAM_MUTED,
+        background = COVER_MUTED,
         dimen = Geom:new{ w = groove_w, h = h - 2 * Size.border.thin },
     }
     local cover_body = FrameContainer:new{
@@ -88,11 +117,11 @@ local function buildEditorialCover(book, w, h, title_font_size)
             TextWidget:new{
                 text = book.ext or "BOOK",
                 face = Font:getFace("xx_smallinfofont", 10),
-                fgcolor = CREAM_MUTED,
+                fgcolor = COVER_MUTED,
             },
             VerticalSpan:new{ width = Screen:scaleBySize(4) },
             LineWidget:new{
-                background = CREAM_MUTED,
+                background = COVER_MUTED,
                 dimen = Geom:new{ w = math.floor(text_w * 0.45), h = Size.line.thin },
             },
             VerticalSpan:new{ width = Screen:scaleBySize(8) },
@@ -104,7 +133,7 @@ local function buildEditorialCover(book, w, h, title_font_size)
                     width = text_w,
                     alignment = "center",
                     max_lines = 4,
-                    fgcolor = CREAM_INK,
+                    fgcolor = COVER_INK,
                     bgcolor = pal.bg,
                 },
             },
@@ -115,9 +144,9 @@ local function buildEditorialCover(book, w, h, title_font_size)
         width = w,
         height = h,
         bordersize = Size.border.thin,
-        color = pal.spine,
+        color = pal.spine:getColor8(),
         background = pal.bg,
-        radius = Screen:scaleBySize(6),
+        radius = 0,
         padding = 0,
         margin = 0,
         HorizontalGroup:new{
@@ -165,18 +194,19 @@ function BookCard:init()
     local cover_h = math.floor(self.height * 0.58)
 
     local cover_widget
-    if self.book.cover_bb then
-        local scale_factor = math.min(inner_w / self.book.cover_w, cover_h / self.book.cover_h)
+    local cover_bb, original_w, original_h = Cover.get(self.book.file)
+    if cover_bb then
+        local scale_factor = math.min(inner_w / original_w, cover_h / original_h)
         local img = ImageWidget:new{
-            image = self.book.cover_bb,
-            image_disposable = true,
+            image = cover_bb,
+            image_disposable = false,
             scale_factor = scale_factor,
         }
         cover_widget = CenterContainer:new{
             dimen = Geom:new{ w = inner_w, h = cover_h },
             FrameContainer:new{
                 bordersize = Size.border.thin,
-                color = TAUPE_BORDER,
+                color = BORDER,
                 padding = 0,
                 margin = 0,
                 img,
@@ -194,27 +224,26 @@ function BookCard:init()
         text = self.book.title,
         face = Font:getFace("smallinfofontbold", 13),
         width = inner_w,
-        max_lines = 2,
-        fgcolor = Blitbuffer.COLOR_BLACK,
-        bgcolor = CARD_BG,
+        height = Screen:scaleBySize(38), height_adjust = true, height_overflow_show_ellipsis = true,
+        fgcolor = INK,
+        bgcolor = PANEL,
     }
 
     local sub_text = ""
     if self.book.authors and self.book.authors ~= "" then
-        sub_text = self.book.authors
+        sub_text = self.book.authors:gsub("[\r\n]+", ", ")
     elseif self.book.percent and self.book.percent > 0 then
         sub_text = string.format("%d%%", math.floor(self.book.percent * 100 + 0.5))
     else
         sub_text = self.book.ext or ""
     end
 
-    local sub_w = TextBoxWidget:new{
+    local sub_w = TextWidget:new{
         text = sub_text,
         face = Font:getFace("xx_smallinfofont", 11),
-        width = inner_w,
-        max_lines = 1,
-        fgcolor = MUTED_TEXT,
-        bgcolor = CARD_BG,
+        max_width = inner_w, padding = 0,
+        fgcolor = SECONDARY,
+        bgcolor = PANEL,
     }
 
     local card_content = VerticalGroup:new{
@@ -227,13 +256,14 @@ function BookCard:init()
     }
     if self.book.percent and self.book.percent > 0 then
         table.insert(card_content, VerticalSpan:new{ width = Screen:scaleBySize(4) })
-        table.insert(card_content, ProgressWidget:new{
+        table.insert(card_content, ReadingProgress:new{
             width = inner_w,
             height = Screen:scaleBySize(4),
             percentage = self.book.percent,
-            bgcolor = COVER_FALLBACK_BG,
-            fillcolor = OLIVE_ACCENT,
-            bordercolor = TAUPE_BORDER,
+            margin_h = 0, margin_v = 0,
+            bgcolor = TRACK,
+            fillcolor = ACCENT,
+            bordercolor = BORDER,
             bordersize = 0,
             radius = Screen:scaleBySize(2),
         })
@@ -242,8 +272,8 @@ function BookCard:init()
     self[1] = FrameContainer:new{
         width = self.width,
         height = self.height,
-        background = CARD_BG,
-        color = TAUPE_BORDER,
+        background = PANEL,
+        color = BORDER,
         bordersize = Size.border.thin,
         radius = Screen:scaleBySize(10),
         padding = pad,
@@ -288,13 +318,12 @@ end
 function HomeScreen:_resolveBookMeta(filepath)
     local title = cleanFilenameTitle(filepath)
     local authors = ""
-    local cover_bb, cover_w, cover_h
     local percent
 
     if self.ui and self.ui.coverbrowser then
         local ok, info = pcall(function()
             local BookInfoManager = require("bookinfomanager")
-            return BookInfoManager:getBookInfo(filepath, true)
+            return BookInfoManager:getBookInfo(filepath, false)
         end)
         if ok and info then
             if info.title and info.title ~= "" then
@@ -302,11 +331,6 @@ function HomeScreen:_resolveBookMeta(filepath)
             end
             if info.authors and info.authors ~= "" then
                 authors = info.authors
-            end
-            if info.has_cover and not info.ignore_cover and info.cover_bb then
-                cover_bb = info.cover_bb
-                cover_w = info.cover_w
-                cover_h = info.cover_h
             end
         end
     end
@@ -327,13 +351,13 @@ function HomeScreen:_resolveBookMeta(filepath)
         end
     end
 
+    if (title == "Bìa sau" or title == "Back Cover") and filepath:find("/calibre-books/", 1, true) then
+        title = cleanFilenameTitle(filepath)
+    end
     return {
         file = filepath,
-        title = title,
+        title = BookInfo.getCustomProp("title", filepath) or title,
         authors = authors,
-        cover_bb = cover_bb,
-        cover_w = cover_w,
-        cover_h = cover_h,
         percent = percent,
         ext = getFileExt(filepath),
     }
@@ -398,17 +422,29 @@ function HomeScreen:_buildHeader(w, h)
     local count = self.books and #self.books or 0
     local subtitle_text = count == 1 and _("1 book") or T(_("%1 books"), count)
 
+    local net = Device:retrieveNetworkInfo()
+    if net then subtitle_text = subtitle_text .. "  ·  " .. net end
     local title_group = VerticalGroup:new{
         align = "left",
-        TextWidget:new{
-            text = "GarfReader",
-            face = Font:getFace("tfont", 22),
-            fgcolor = Blitbuffer.COLOR_BLACK,
+        HorizontalGroup:new{
+            align = "center",
+            TextWidget:new{
+                text = "Sputnik Cat",
+                face = Font:getFace("tfont", 22),
+                fgcolor = INK,
+            },
+            HorizontalSpan:new{ width = Screen:scaleBySize(6) },
+            ImageWidget:new{
+                file = "resources/sputnik-ninja.png",
+                alpha = true,
+                width = Screen:scaleBySize(22),
+                height = Screen:scaleBySize(22),
+            },
         },
         TextWidget:new{
             text = subtitle_text,
             face = Font:getFace("xx_smallinfofont", 13),
-            fgcolor = OLIVE_ACCENT,
+            fgcolor = SECONDARY,
         },
     }
 
@@ -416,6 +452,7 @@ function HomeScreen:_buildHeader(w, h)
         align = "center",
         IconButton:new{
             icon = "appbar.filebrowser",
+            alpha = true,
             width = icon_size,
             height = icon_size,
             padding = icon_pad,
@@ -428,6 +465,18 @@ function HomeScreen:_buildHeader(w, h)
         HorizontalSpan:new{ width = Screen:scaleBySize(4) },
         IconButton:new{
             icon = "wifi",
+            alpha = true,
+            width = icon_size,
+            height = icon_size,
+            padding = icon_pad,
+            callback = function()
+                require("android").openWifiSettings()
+            end,
+        },
+        HorizontalSpan:new{ width = Screen:scaleBySize(4) },
+        IconButton:new{
+            icon = "appbar.search",
+            alpha = true,
             width = icon_size,
             height = icon_size,
             padding = icon_pad,
@@ -437,21 +486,8 @@ function HomeScreen:_buildHeader(w, h)
         },
         HorizontalSpan:new{ width = Screen:scaleBySize(4) },
         IconButton:new{
-            icon = "appbar.chess",
-            width = icon_size,
-            height = icon_size,
-            padding = icon_pad,
-            callback = function()
-                if self.ui and self.ui.ink_knight and self.ui.menu and self.ui.menu.menu_items and self.ui.menu.menu_items.ink_knight then
-                    self.ui.menu.menu_items.ink_knight.callback()
-                elseif self.ui and self.ui.menu then
-                    self.ui.menu:onShowMenu()
-                end
-            end,
-        },
-        HorizontalSpan:new{ width = Screen:scaleBySize(4) },
-        IconButton:new{
             icon = "appbar.menu",
+            alpha = true,
             width = icon_size,
             height = icon_size,
             padding = icon_pad,
@@ -462,6 +498,18 @@ function HomeScreen:_buildHeader(w, h)
             end,
         },
     }
+
+    if self.ui and self.ui.ink_knight and not self.ui.simpleui then
+        table.insert(actions, #actions - 1, HorizontalSpan:new{ width = Screen:scaleBySize(4) })
+        table.insert(actions, #actions - 1, IconButton:new{
+            icon = "appbar.chess",
+            alpha = true,
+            width = icon_size,
+            height = icon_size,
+            padding = icon_pad,
+            callback = function() self.ui.ink_knight:open() end,
+        })
+    end
 
     local row_w = w - 2 * pad_h
     local actions_w = actions:getSize().w
@@ -475,7 +523,7 @@ function HomeScreen:_buildHeader(w, h)
         padding_top = Screen:scaleBySize(8),
         padding_bottom = Screen:scaleBySize(6),
         bordersize = 0,
-        background = PARCHMENT_BG,
+        background = Blitbuffer.COLOR_WHITE,
         VerticalGroup:new{
             HorizontalGroup:new{
                 align = "center",
@@ -490,7 +538,7 @@ function HomeScreen:_buildHeader(w, h)
             },
             VerticalSpan:new{ width = Screen:scaleBySize(6) },
             LineWidget:new{
-                background = TAUPE_BORDER,
+                background = BORDER,
                 dimen = Geom:new{ w = row_w, h = Size.line.thin },
             },
         },
@@ -508,8 +556,8 @@ function HomeScreen:_buildHeroBanner(w, h)
             FrameContainer:new{
                 width = card_w,
                 height = h - Screen:scaleBySize(12),
-                background = CARD_BG,
-                color = TAUPE_BORDER,
+                background = PANEL,
+                color = BORDER,
                 bordersize = Size.border.thin,
                 radius = Screen:scaleBySize(12),
                 padding = Screen:scaleBySize(16),
@@ -520,21 +568,22 @@ function HomeScreen:_buildHeroBanner(w, h)
                         TextWidget:new{
                             text = _("Your library is empty"),
                             face = Font:getFace("tfont", 18),
-                            fgcolor = Blitbuffer.COLOR_BLACK,
+                            fgcolor = INK,
                         },
                         VerticalSpan:new{ width = Screen:scaleBySize(8) },
                         TextBoxWidget:new{
                             text = _("Find and download ebooks from a Calibre server on your Wi-Fi network."),
+                            bgcolor = PANEL,
                             face = Font:getFace("smallinfofont", 14),
                             width = card_w - Screen:scaleBySize(48),
                             alignment = "center",
-                            fgcolor = MUTED_TEXT,
+                            fgcolor = SECONDARY,
                         },
                         VerticalSpan:new{ width = Screen:scaleBySize(14) },
                         Button:new{
                             text = _("Find calibre on this network"),
-                            background = OLIVE_ACCENT,
-                            fgcolor = Blitbuffer.COLOR_WHITE,
+                            background = Screen.night_mode and Blitbuffer.Color8(185) or Blitbuffer.Color8(225),
+                            bordersize = 0,
                             radius = Screen:scaleBySize(18),
                             padding_h = Screen:scaleBySize(18),
                             padding_v = Screen:scaleBySize(10),
@@ -553,18 +602,19 @@ function HomeScreen:_buildHeroBanner(w, h)
     local cover_h = h - Screen:scaleBySize(36)
     local cover_widget
 
-    if hero.cover_bb then
-        local scale_factor = math.min(cover_w / hero.cover_w, cover_h / hero.cover_h)
+    local cover_bb, original_w, original_h = Cover.get(hero.file)
+    if cover_bb then
+        local scale_factor = math.min(cover_w / original_w, cover_h / original_h)
         local img = ImageWidget:new{
-            image = hero.cover_bb,
-            image_disposable = true,
+            image = cover_bb,
+            image_disposable = false,
             scale_factor = scale_factor,
         }
         cover_widget = CenterContainer:new{
             dimen = Geom:new{ w = cover_w, h = cover_h },
             FrameContainer:new{
                 bordersize = Size.border.thin,
-                color = TAUPE_BORDER,
+                color = BORDER,
                 padding = 0,
                 margin = 0,
                 img,
@@ -574,31 +624,32 @@ function HomeScreen:_buildHeroBanner(w, h)
         cover_widget = buildEditorialCover(hero, cover_w, cover_h, 12)
     end
 
-    local info_w = card_w - 2 * card_pad - cover_w - Screen:scaleBySize(14)
+    local info_w = card_w - 2 * card_pad - cover_w - Screen:scaleBySize(18)
     local pct = hero.percent and math.floor(hero.percent * 100 + 0.5) or 0
 
     local progress_row = HorizontalGroup:new{
         align = "center",
-        ProgressWidget:new{
+        ReadingProgress:new{
             width = math.max(Screen:scaleBySize(80), info_w - Screen:scaleBySize(48)),
-            height = Screen:scaleBySize(7),
+            height = Screen:scaleBySize(5),
             percentage = hero.percent or 0,
-            bgcolor = COVER_FALLBACK_BG,
-            fillcolor = OLIVE_ACCENT,
-            bordercolor = TAUPE_BORDER,
-            bordersize = Size.border.thin,
+            margin_h = 0, margin_v = 0,
+            bgcolor = TRACK,
+            fillcolor = ACCENT,
+            bordercolor = TRACK,
+            bordersize = 0,
             radius = Screen:scaleBySize(3),
         },
         HorizontalSpan:new{ width = Screen:scaleBySize(8) },
         TextWidget:new{
             text = string.format("%d%%", pct),
             face = Font:getFace("xx_smallinfofont", 12),
-            fgcolor = MUTED_TEXT,
+            fgcolor = SECONDARY,
         },
     }
 
     local read_btn = FrameContainer:new{
-        background = OLIVE_ACCENT,
+        background = ACCENT,
         bordersize = 0,
         radius = Screen:scaleBySize(16),
         padding_left = Screen:scaleBySize(16),
@@ -608,38 +659,37 @@ function HomeScreen:_buildHeroBanner(w, h)
         TextWidget:new{
             text = pct > 0 and _("Continue reading") or _("Read now"),
             face = Font:getFace("smallinfofontbold", 14),
-            fgcolor = CREAM_INK,
+            fgcolor = BUTTON_INK,
         },
     }
 
     local info_group = VerticalGroup:new{
         align = "left",
         TextWidget:new{
-            text = _("CONTINUE READING"),
+            text = _("READING NOW"),
             face = Font:getFace("xx_smallinfofont", 11),
-            fgcolor = OLIVE_ACCENT,
+            fgcolor = ACCENT,
         },
         VerticalSpan:new{ width = Screen:scaleBySize(4) },
         TextBoxWidget:new{
             text = hero.title,
             face = Font:getFace("tfont", 17),
             width = info_w,
-            max_lines = 2,
-            fgcolor = Blitbuffer.COLOR_BLACK,
-            bgcolor = CARD_BG,
+            height = Screen:scaleBySize(48), height_adjust = true, height_overflow_show_ellipsis = true,
+            fgcolor = INK,
+            bgcolor = PANEL,
         },
         VerticalSpan:new{ width = Screen:scaleBySize(3) },
-        TextBoxWidget:new{
-            text = (hero.authors and hero.authors ~= "") and hero.authors or (hero.ext or ""),
+        TextWidget:new{
+            text = (hero.authors and hero.authors ~= "") and hero.authors:gsub("[\r\n]+", ", ") or (hero.ext or ""),
             face = Font:getFace("xx_smallinfofont", 12),
-            width = info_w,
-            max_lines = 1,
-            fgcolor = MUTED_TEXT,
-            bgcolor = CARD_BG,
+            max_width = info_w, padding = 0,
+            fgcolor = SECONDARY,
+            bgcolor = PANEL,
         },
-        VerticalSpan:new{ width = Screen:scaleBySize(8) },
+        VerticalSpan:new{ width = Screen:scaleBySize(4) },
         progress_row,
-        VerticalSpan:new{ width = Screen:scaleBySize(10) },
+        VerticalSpan:new{ width = Screen:scaleBySize(5) },
         read_btn,
     }
 
@@ -648,15 +698,15 @@ function HomeScreen:_buildHeroBanner(w, h)
         FrameContainer:new{
             width = card_w,
             height = h - Screen:scaleBySize(10),
-            background = CARD_BG,
-            color = TAUPE_BORDER,
+            background = PANEL,
+            color = BORDER,
             bordersize = Size.border.thin,
             radius = Screen:scaleBySize(12),
             padding = card_pad,
             HorizontalGroup:new{
                 align = "center",
                 cover_widget,
-                HorizontalSpan:new{ width = Screen:scaleBySize(12) },
+                HorizontalSpan:new{ width = Screen:scaleBySize(16) },
                 info_group,
             },
         },
@@ -680,13 +730,24 @@ function HomeScreen:refresh()
     self:buildUI()
 end
 
+function HomeScreen:paintTo(bb, x, y)
+    -- Rebuild color-dependent widgets from the existing library when a menu
+    -- toggles night mode. Do not scan storage again or reset the current page.
+    if self.layout_night ~= Screen.night_mode then self:buildUI() end
+    InputContainer.paintTo(self, bb, x, y)
+end
+
 function HomeScreen:buildUI()
+    self.layout_night = Screen.night_mode
+    setPalette()
     local w, h = self.dimen.w, self.dimen.h
     local header_h = Screen:scaleBySize(64)
-    local hero_h = Screen:scaleBySize(184)
-    local footer_h = Screen:scaleBySize(44)
-    local section_label_h = Screen:scaleBySize(28)
-    local grid_h = math.max(Screen:scaleBySize(180), h - header_h - hero_h - footer_h - section_label_h)
+    local hero_h = Screen:scaleBySize(192)
+    local footer_h = #self.books > self.per_page + 1 and Screen:scaleBySize(44) or 0
+    local section_label_h = Screen:scaleBySize(34)
+    local opds = self.ui and self.ui.opds
+    local calibre_h = opds and opds:getCalibreShelfHeight() or 0
+    local grid_h = math.max(Screen:scaleBySize(80), h - header_h - hero_h - footer_h - section_label_h - calibre_h)
 
     local shelf_books = {}
     for i = 2, #(self.books or {}) do
@@ -750,13 +811,13 @@ function HomeScreen:buildUI()
         padding_top = Screen:scaleBySize(4),
         padding_bottom = 0,
         bordersize = 0,
-        background = PARCHMENT_BG,
+        background = Blitbuffer.COLOR_WHITE,
         LeftContainer:new{
             dimen = Geom:new{ w = w - 2 * pad_h, h = section_label_h - Screen:scaleBySize(4) },
             TextWidget:new{
                 text = _("LIBRARY"),
                 face = Font:getFace("xx_smallinfofont", 11),
-                fgcolor = OLIVE_ACCENT,
+                fgcolor = ACCENT,
             },
         },
     }
@@ -769,7 +830,7 @@ function HomeScreen:buildUI()
                 text = "<",
                 enabled = self.page > 1,
                 bordersize = 0,
-                default_background = PARCHMENT_BG,
+                default_background = Blitbuffer.COLOR_WHITE,
                 callback = function()
                     if self.page > 1 then
                         self.page = self.page - 1
@@ -782,14 +843,14 @@ function HomeScreen:buildUI()
             TextWidget:new{
                 text = T(_("Page %1 of %2"), self.page, total_pages),
                 face = Font:getFace("xx_smallinfofont", 13),
-                fgcolor = MUTED_TEXT,
+                fgcolor = SECONDARY,
             },
             HorizontalSpan:new{ width = Screen:scaleBySize(16) },
             Button:new{
                 text = ">",
                 enabled = self.page < total_pages,
                 bordersize = 0,
-                default_background = PARCHMENT_BG,
+                default_background = Blitbuffer.COLOR_WHITE,
                 callback = function()
                     if self.page < total_pages then
                         self.page = self.page + 1
@@ -807,17 +868,21 @@ function HomeScreen:buildUI()
         padding = 0,
         margin = 0,
         bordersize = 0,
-        background = PARCHMENT_BG,
+        background = Blitbuffer.COLOR_WHITE,
         VerticalGroup:new{
             align = "center",
             self:_buildHeader(w, header_h),
             self:_buildHeroBanner(w, hero_h),
             section_header,
+            opds and opds:buildCalibreShelf(w, function()
+                self:buildUI()
+                UIManager:setDirty(self, "ui")
+            end) or VerticalSpan:new{ width = 0 },
             CenterContainer:new{
                 dimen = Geom:new{ w = w, h = grid_h },
                 rows,
             },
-            footer,
+            footer_h > 0 and footer or VerticalSpan:new{ width = 0 },
         },
     }
 end

@@ -623,6 +623,16 @@ function ReaderUI:showReader(file, provider, seamless, is_provider_forced, after
         return
     end
 
+    if Device:isAndroidHome() and file:lower():match("%.epub3?$")
+            and not require("document/epubguard").intact(file) then
+        if not ReaderUI.instance and not require("apps/filemanager/filemanager").instance then
+            self:showFileManager(file)
+        end
+        UIManager:show(InfoMessage:new{
+            text = "Tệp EPUB bị lỗi hoặc tải chưa xong. Vui lòng tải lại sách.",
+        })
+        return
+    end
     if provider == nil and DocumentRegistry:hasProvider(file) then
         provider = DocumentRegistry:getProvider(file)
     end
@@ -937,6 +947,10 @@ function ReaderUI:onHome()
     local file = self.document.file
     self:onClose()
     self:showFileManager(file)
+    if Device:isAndroidHome() then
+        local file_manager = require("apps/filemanager/filemanager").instance
+        if file_manager then file_manager:showHomeScreen() end
+    end
     return true
 end
 

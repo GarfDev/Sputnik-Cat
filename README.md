@@ -1,3 +1,7 @@
+## Sputnik Cat for Android
+
+The [SM-T311 build guide](platform/android/lt013g/README.md) covers the reader, the Android launcher, and the [Android 7.1.2 device sources](platform/android/lt013g/rom).
+
 [![KOReader](https://raw.githubusercontent.com/koreader/koreader.github.io/master/koreader-logo.png)](https://koreader.rocks)
 
 #### KOReader is a document viewer primarily aimed at e-ink readers.

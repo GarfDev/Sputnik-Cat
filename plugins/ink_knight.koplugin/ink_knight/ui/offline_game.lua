@@ -1,7 +1,10 @@
 -- A game with no network, against the small engine or between two people taking turns on the same device. It is
 -- saved after each move, each kind under its own key, so it can be continued later.
+local ButtonDialog = require("ui/widget/buttondialog")
+local Device = require("device")
 local UIManager = require("ui/uimanager")
 local socket = require("socket")
+local _ = require("gettext")
 
 local Awake = require("ink_knight/awake")
 local BoardScreen = require("ink_knight/ui/board_screen")
@@ -31,6 +34,7 @@ OfflineGame.FORCED_MILLISECONDS = 300
 
 function OfflineGame.open(app, opts)
     local self = setmetatable({ app = app, s = app.strings }, OfflineGame)
+    self.tablet_controls = Device:isAndroidHome()
     self.two_players = opts.two_players == true
     self.save_key = self.two_players and "two_player_game" or "offline_game"
     local saved = opts.resume and app:saved_game(self.save_key)
@@ -70,6 +74,8 @@ function OfflineGame.open(app, opts)
     self.screen = BoardScreen:new{
         state = { flipped = self.flipped },
         material = true,
+        tablet_controls = self.tablet_controls,
+        read_marks = self.tablet_controls,
         -- What happens is said in the plates, so the board takes the room of the line of text.
         status_line = false,
         on_square = function(square) self:on_square(square) end,
@@ -289,6 +295,19 @@ function OfflineGame:render(what)
         self:show_state(buttons, what)
         return
     end
+    if self.tablet_controls then
+        if not self.two_players then
+            buttons[#buttons + 1] = { id = "hint", label = s.hint, disabled = not self:can_hint() }
+        elseif self.clock and self.clock.active then
+            buttons[#buttons + 1] = self.clock_paused and { id = "clock_resume", label = s.clock_resume }
+                or { id = "clock_pause", label = s.clock_pause }
+        end
+        buttons[#buttons + 1] = { id = "undo", label = s.undo, disabled = not self:can_undo() }
+        buttons[#buttons + 1] = { id = "moves", label = s.moves, disabled = self.moves == "" }
+        buttons[#buttons + 1] = { id = "more", label = s.more }
+        self:show_state(buttons, what)
+        return
+    end
     -- During a game the bar stays the same, so a move does not redraw it on e-ink: what cannot be done at that moment does nothing, such as a hint while the computer thinks or undo with no move to take back. Only while the computer thinks for long (long_think) is what cannot be used drawn as such, the hint and an undo with nothing to take back, so the wait is not taken for a tap that failed.
     local waiting = self.thinking and self.long_think
     if not self.two_players then
@@ -332,6 +351,14 @@ function OfflineGame:engine_plates(status)
     end
     local bottom = { name = s.you }
     local color = self.my_color == "w" and s.color_white or s.color_black
+    if self.tablet_controls and not over and not self.analysis then
+        if self.position.turn == self.my_color then
+            bottom.tag, bottom.tag_solid = s.status_your_turn, true
+        else
+            top.tag, top.tag_solid = s.thinking_note, true
+            top.note = nil
+        end
+    end
     if self.hinting then
         bottom.note = { text = s.hint_thinking }
     elseif self.hint_text then
@@ -389,6 +416,30 @@ function OfflineGame:show_state(buttons, what)
         progress = progress,
         buttons = buttons,
     }, what)
+    if self.ending ~= "mate" then
+        self.checkmate_notified = nil
+    elseif not self.checkmate_notified then
+        self:show_checkmate()
+    end
+end
+
+function OfflineGame:show_checkmate()
+    self.checkmate_notified = true
+    local dialog
+    dialog = ButtonDialog:new{
+        title = self:status_text(),
+        title_align = "center",
+        use_info_style = false,
+        width_factor = 0.68,
+        buttons = {{
+            { text = _("View board"), callback = function() UIManager:close(dialog) end },
+            { text = self.s.new_game_again, callback = function()
+                UIManager:close(dialog)
+                self:on_button("again")
+            end },
+        }},
+    }
+    UIManager:show(dialog)
 end
 
 function OfflineGame:is_over()
@@ -870,9 +921,20 @@ function OfflineGame:choose_promotion(moves)
     end)
 end
 
+function OfflineGame:more_actions()
+    local rows = {}
+    if self.two_players then
+        rows[#rows + 1] = { text = self.s.flip_board, icon = "flip", callback = function() self:on_button("flip") end }
+    end
+    rows[#rows + 1] = { text = self.s.resign, icon = "flag", callback = function() self:on_button("resign") end }
+    self.app:choose(self.s.more, rows, { close_on_tap = true, rise = true })
+end
+
 function OfflineGame:on_button(button)
     if button == "back" then
         UIManager:close(self.screen)
+    elseif button == "more" then
+        self:more_actions()
     elseif button == "resign" then
         local turn = self.position.turn
         self.app:ask{

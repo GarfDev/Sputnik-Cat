@@ -1,0 +1,287 @@
+--- a/app/src/main/java/org/koreader/launcher/MainActivity.kt
++++ b/app/src/main/java/org/koreader/launcher/MainActivity.kt
+@@ -31,6 +31,9 @@
+ class MainActivity : NativeActivity(), LuaInterface,
+     ActivityCompat.OnRequestPermissionsResultCallback {
+ 
++    fun readerNight(dark: Int) = ReaderTheme.sync(this, dark)
++    fun takeReaderHome(): Boolean = ReaderTheme.home()
++
+     private val tag = this::class.java.simpleName
+ 
+     private lateinit var assets: Assets
+@@ -105,6 +108,7 @@
+     @SuppressLint("UnspecifiedRegisterReceiverFlag")
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        ReaderCover.watch(this)
+         assets = Assets()
+         device = Device(this)
+         timeout = Timeout()
+@@ -114,8 +118,7 @@
+ 
+         setTheme(R.style.Fullscreen)
+ 
+-        // Window background must be black for vertical and horizontal lines to be visible
+-        window.setBackgroundDrawableResource(android.R.color.black)
++        window.setBackgroundDrawableResource(R.drawable.reader_frame)
+ 
+         val surfaceKind: String = if (device.needsView) {
+             view = NativeSurfaceView(this)
+@@ -142,13 +145,14 @@
+         registerReceiver(event, event.filter)
+ 
+         if (!hasMandatoryPermissions()) {
+-            requestMandatoryPermissions()
++            ReaderCover.storage(this)
+         }
+     }
+ 
+     /* Called when the activity has become visible. */
+     override fun onResume() {
+         super.onResume()
++        ReaderCover.resume(this)
+         device.epd.resume()
+         timeout.onResume(this)
+         isResumed = true
+@@ -206,6 +210,7 @@
+         val scheme = intent.scheme
+         Log.d(tag, "onNewIntent(): $scheme")
+         super.onNewIntent(intent)
++        ReaderTheme.intent(intent)
+         setIntent(intent)
+     }
+ 
+@@ -290,19 +295,7 @@
+     }
+ 
+     override fun dictLookup(text: String?, action: String?, nullablePackage: String?) {
+-        text?.let { lookupText ->
+-            action?.let { lookupAction ->
+-                when (lookupAction) {
+-                    "aard2" -> aardAction(lookupText)
+-                    "colordict" -> colordictAction(lookupText, nullablePackage)
+-                    "quickdic" -> quickdicAction(lookupText)
+-                    "search" -> searchAction(lookupText, nullablePackage)
+-                    "send" -> sendAction(lookupText, nullablePackage)
+-                    "text" -> processTextAction(lookupText, nullablePackage)
+-                    else -> Log.w(tag, "Unsupported action $lookupAction")
+-                }
+-            } ?: Log.e(tag, "invalid lookup: no action")
+-        } ?: Log.e(tag, "invalid lookup: no text")
++        ReaderCover.localOnly(this)
+     }
+ 
+     override fun download(url: String, name: String): Int {
+@@ -633,15 +626,8 @@
+     }
+ 
+     override fun openLink(url: String): Boolean {
+-        val webpage = Uri.parse(url)
+-        val intent = Intent(Intent.ACTION_VIEW, webpage)
+-        return try {
+-            startActivity(intent)
+-            true
+-        } catch (e: Exception) {
+-            e.printStackTrace()
+-            false
+-        }
++        ReaderCover.localOnly(this)
++        return false
+     }
+ 
+     override fun openWifiSettings() {
+@@ -655,43 +641,21 @@
+ 
+     @Suppress("NewApi")
+     override fun requestIgnoreBatteryOptimizations(rationale: String, okButton: String, cancelButton: String) {
+-        if (MainApp.isAtLeastApi(Build.VERSION_CODES.M)) {
+-            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+-            requestSpecialPermission(intent, rationale, okButton, cancelButton)
+-        }
++        ReaderCover.localOnly(this)
+     }
+ 
+     @Suppress("NewApi")
+     override fun requestWriteSystemSettings(rationale: String, okButton: String, cancelButton: String) {
+-        if (MainApp.isAtLeastApi(Build.VERSION_CODES.M)) {
+-            val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+-            requestSpecialPermission(intent, rationale, okButton, cancelButton)
+-        }
++        ReaderCover.localOnly(this)
+     }
+ 
+     override fun safFilePicker(path: String?): Boolean {
+-        lastImportedPath = path
+-        return path?.let { _ ->
+-            filePicker(ACTION_SAF_FILEPICKER_ID)
+-        } ?: false
++        ReaderCover.localOnly(this)
++        return false
+     }
+ 
+     override fun sendText(text: String, reason: String?, title: String?, mimetype: String?) {
+-        val sendIntent: Intent = Intent().apply {
+-            action = Intent.ACTION_SEND
+-            putExtra(Intent.EXTRA_TEXT, text)
+-            type = mimetype ?: "text/plain"
+-        }
+-        title?.let {
+-            sendIntent.putExtra(Intent.EXTRA_TITLE, it)
+-        }
+-
+-        val chooser = Intent.createChooser(sendIntent, reason)
+-        try {
+-            startActivity(chooser)
+-        } catch (e: Exception) {
+-            e.printStackTrace()
+-        }
++        ReaderCover.localOnly(this)
+     }
+ 
+     override fun setClipboardText(text: String) {
+@@ -746,9 +710,7 @@
+     }
+ 
+     override fun startTestActivity() {
+-        val intent = Intent(this, TestActivity::class.java)
+-        intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+-        startActivity(intent)
++        ReaderCover.localOnly(this)
+     }
+ 
+     /*---------------------------------------------------------------
+--- a/app/src/main/java/org/koreader/launcher/extensions/ActivityExtensions.kt
++++ b/app/src/main/java/org/koreader/launcher/extensions/ActivityExtensions.kt
+@@ -185,10 +185,7 @@
+ }
+ 
+ fun Activity.openWifi() {
+-    val openWifiIntent = Intent().apply {
+-        action = Settings.ACTION_WIFI_SETTINGS
+-    }
+-    startActivityCompat(this, openWifiIntent)
++    org.koreader.launcher.ReaderWifi.openWifi(this)
+ }
+ 
+ fun Activity.pruneCacheDir() {
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -23,11 +23,17 @@
+         tools:ignore="ScopedStorage" />
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+ 
++    <uses-permission android:name="android.permission.BLUETOOTH" />
++    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
++    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
++    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
++    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
++
+     <application
+         android:name=".MainApp"
+         android:icon="@mipmap/icon"
+         android:banner="@mipmap/banner"
+-        android:label="${APP_NAME}"
++        android:label="Sputnik Cat"
+         android:allowBackup="false"
+         android:fullBackupContent="false"
+         android:usesCleartextTraffic="true"
+@@ -39,7 +45,8 @@
+             android:exported="true"
+             android:theme="@style/SplashScreen"
+             android:resizeableActivity="false"
+-            android:screenOrientation="nosensor"
++            android:screenOrientation="portrait"
++            android:windowSoftInputMode="stateAlwaysHidden"
+             android:launchMode="singleInstance"
+             android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+             tools:ignore="NonResizeableActivity">
+@@ -151,11 +158,21 @@
+             android:label="Test"
+             android:theme="@style/Theme.AppCompat.Light"
+             android:name=".TestActivity"
+-            android:exported="true">
++            android:exported="false">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+             </intent-filter>
+         </activity>
++        <uses-library android:name="org.garfreader.platform" android:required="false" />
++        <activity android:name=".ReaderWifi" android:exported="false"
++            android:excludeFromRecents="true" android:screenOrientation="portrait"
++            android:windowSoftInputMode="stateAlwaysHidden" android:theme="@style/GarfNetwork" />
++        <activity android:name=".ReaderBluetooth" android:exported="false"
++            android:excludeFromRecents="true" android:screenOrientation="portrait"
++            android:windowSoftInputMode="stateAlwaysHidden" android:theme="@style/GarfNetwork" />
++        <activity android:name=".ReaderCover" android:exported="false"
++            android:excludeFromRecents="true" android:screenOrientation="portrait"
++            android:windowSoftInputMode="stateAlwaysHidden" android:theme="@style/SplashScreen" />
+         <provider
+             android:name="androidx.core.content.FileProvider"
+             android:authorities="${applicationId}.provider"
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -15,7 +15,7 @@
+     defaultConfig {
+         applicationId "org.koreader.launcher"
+         versionName versName
+-        minSdkVersion rootProject.ext.minSdk
++        minSdkVersion 25
+         targetSdkVersion rootProject.ext.targetSdk
+ 
+         manifestPlaceholders.APP_NAME = projectName
+@@ -47,6 +47,7 @@
+         release {
+             minifyEnabled true
+             shrinkResources true
++            // The optional system library is resolved on the device.
+             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+         }
+ 
+@@ -71,7 +72,7 @@
+         arm {
+             ndk { abiFilters "armeabi-v7a" }
+             dimension = 'ABI'
+-            versionCode = baseVersionCode * 10 + 1
++            versionCode = 123926
+         }
+         arm64 {
+             ndk { abiFilters "arm64-v8a" }
+@@ -134,6 +135,7 @@
+ }
+ 
+ dependencies {
++    compileOnly files("profiles-api.jar")
+     implementation "androidx.core:core-ktx:$androidx_core_version"
+     implementation "androidx.appcompat:appcompat:$androidx_appcompat_version"
+     implementation "androidx.legacy:legacy-support-v4:$androidx_supportv4_version"
+--- a/app/proguard-rules.pro
++++ b/app/proguard-rules.pro
+@@ -9,3 +9,6 @@
+ 
+ # preserve the line number information for debugging stack traces.
+ -keepattributes SourceFile,LineNumberTable
++
++# The profile bridge is provided by the system image on lt013g.
++-dontwarn org.garfreader.platform.Profiles
+--- a/assets/android.lua
++++ b/assets/android.lua
+@@ -2487,8 +2487,17 @@
+         end)
+     end
+ 
++    android.readerNight = function(dark)
++        JNI:context(android.app.activity.vm, function(jni)
++            jni:callVoidMethod(android.app.activity.clazz, "readerNight", "(I)V", ffi.new("int32_t", dark and 1 or 0))
++        end)
++    end
++    android.takeReaderHome = function()
++        return JNI:context(android.app.activity.vm, function(jni)
++            return jni:callBooleanMethod(android.app.activity.clazz, "takeReaderHome", "()Z")
++        end)
++    end
+     android.openWifiSettings = function()
+-        android.DEBUG("open android settings")
+         JNI:context(android.app.activity.vm, function(jni)
+             jni:callVoidMethod(
+                 android.app.activity.clazz,

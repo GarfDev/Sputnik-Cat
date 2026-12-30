@@ -1,3 +1,4 @@
+local Device = require("device")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -36,7 +37,21 @@ local InkKnight = WidgetContainer:extend{
 }
 
 function InkKnight:init()
-    self.ui.menu:registerToMainMenu(self)
+    if not Device:isAndroidHome() then
+        self.ui.menu:registerToMainMenu(self)
+    end
+end
+
+function InkKnight:open()
+    local ok, err = pcall(function()
+        local Home = require("ink_knight/ui/home")
+        UIManager:show(Home:new{ version = meta_version(), plugin_dir = PLUGIN_DIR })
+    end)
+    if not ok then
+        local strings = I18n[I18n.language_from(G_reader_settings:readSetting("language"))]
+        logger.warn("Ink Knight: could not open", err)
+        UIManager:show(InfoMessage:new{ text = strings.start_failed })
+    end
 end
 
 function InkKnight:addToMainMenu(menu_items)
@@ -54,14 +69,7 @@ function InkKnight:addToMainMenu(menu_items)
                     self.ui.menu:onCloseReaderMenu()
                 end
             end
-            local ok, err = pcall(function()
-                local Home = require("ink_knight/ui/home")
-                UIManager:show(Home:new{ version = meta_version(), plugin_dir = PLUGIN_DIR })
-            end)
-            if not ok then
-                logger.warn("Ink Knight: could not open", err)
-                UIManager:show(InfoMessage:new{ text = strings.start_failed })
-            end
+            self:open()
         end,
     }
 end

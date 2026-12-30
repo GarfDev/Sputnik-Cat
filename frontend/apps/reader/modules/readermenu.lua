@@ -63,13 +63,11 @@ function ReaderMenu:getDefaultMenuButtons()
         tools = { icon = "appbar.tools" },
         search = { icon = "appbar.search" },
         filemanager = {
-            icon = "appbar.filebrowser",
+            icon = Device:isAndroidHome() and "home" or "appbar.filebrowser",
             remember = false,
             callback = function()
                 self:onTapCloseMenu()
-                local file = self.ui.document.file
-                self.ui:onClose()
-                self.ui:showFileManager(file)
+                self.ui:onHome()
             end,
         },
         main = { icon = "appbar.menu" },
@@ -89,6 +87,8 @@ end
 
 function ReaderMenu:initGesListener()
     if not Device:isTouchDevice() then return end
+
+    require("apps/reader/modules/readingcontrols").register(self)
 
     local DTAP_ZONE_MENU = G_defaults:readSetting("DTAP_ZONE_MENU")
     local DTAP_ZONE_MENU_EXT = G_defaults:readSetting("DTAP_ZONE_MENU_EXT")

@@ -36,6 +36,9 @@ function ReaderTypeset:onReadSettings(config)
     if not self.css then
         self.css = self.ui.document.default_css
     end
+    if require("device"):isAndroidHome() then
+        self.ui.document:setNightmodeImages(self.configurable.nightmode_images == 1)
+    end
     local tweaks_css = self.ui.styletweak:getCssText()
     self.ui.document:setStyleSheet(self.css, tweaks_css)
 
@@ -154,6 +157,7 @@ end
 function ReaderTypeset:onToggleNightmodeImages(toggle)
     self.configurable.nightmode_images = toggle and 1 or 0
     self.ui.document:setNightmodeImages(toggle)
+    if require("device"):isAndroidHome() and Screen.night_mode then return self:onApplyStyleSheet() end
     self.ui:handleEvent(Event:new("UpdatePos"))
     return true
 end

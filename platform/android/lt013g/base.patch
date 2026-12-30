@@ -1,0 +1,40 @@
+--- a/ffi/blitbuffer.lua
++++ b/ffi/blitbuffer.lua
+@@ -2215,7 +2215,9 @@
+ 
+ -- c as a pixel of bb (inverted if need be), and bb's bytes per pixel
+ local function arcColor(bb, c)
+-    if bb:getInverse() == 1 then c = c:invert() end
++    -- Android's C blitter defers inversion until the window blit. Rounded
++    -- edges and straight fills have to use the same pre-display color.
++    if bb:getInverse() == 1 and not bb:canUseCbb() then c = c:invert() end
+     local bpp = bb:getBytesPerPixel()
+     if bpp >= 1 then
+         ffi.cast(bb.data, arc_src)[0]:set(c)
+--- a/ffi/input_android.lua
++++ b/ffi/input_android.lua
+@@ -197,9 +197,7 @@
+     local action = android.lib.AKeyEvent_getAction(key_event)
+     if code == C.AKEYCODE_VOLUME_UP
+     or code == C.AKEYCODE_VOLUME_DOWN then
+-        if android.getVolumeKeysIgnored() then
+-            return 0 -- event not consumed
+-        end
++        -- Continue to the reader key map.
+     elseif code == C.AKEYCODE_MEDIA_PLAY_PAUSE
+         or code == C.AKEYCODE_MEDIA_PLAY
+         or code == C.AKEYCODE_MEDIA_PAUSE
+@@ -214,13 +212,6 @@
+         return 0 -- event not consumed
+     elseif code == C.AKEYCODE_MUTE
+     or code == C.AKEYCODE_VOLUME_MUTE then
+-        if android.getVolumeKeysIgnored() then
+-            return 0
+-        else
+-            return 1
+-        end
+-    end
+-    if code == C.AKEYCODE_BACK and android.isBackButtonIgnored() then
+         return 1
+     end
+     if action == C.AKEY_EVENT_ACTION_DOWN then

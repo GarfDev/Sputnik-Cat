@@ -1,4 +1,5 @@
 local BD = require("ui/bidi")
+local CalibreShelf = require("calibreshelf")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
@@ -54,6 +55,17 @@ local OPDS = WidgetContainer:extend{
 function OPDS:init()
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
+    if not self.ui.document then
+        UIManager:nextTick(CalibreShelf.installSimpleUI)
+    end
+end
+
+function OPDS:getCalibreShelfHeight()
+    return CalibreShelf.getHeight(self)
+end
+
+function OPDS:buildCalibreShelf(width, on_changed)
+    return CalibreShelf.build(self, width, on_changed)
 end
 
 function OPDS:loadSettings()

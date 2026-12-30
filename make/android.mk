@@ -110,6 +110,8 @@ endif
 	  --options='$(ANDROID_ASSETS_COMPRESSION)' \
 	  $(abspath $(ANDROID_ASSETS)/module/koreader.7z) \
 	  . '-x!libs' '-x!sdcv' '-x!plugins/ink_knight.koplugin/bin' $(release_excludes)
+	# Keep the dedicated reading faces and their OFL texts outside the fonts submodule.
+	cd $(ANDROID_DIR)/lt013g/assets && 7z a -bd -m0=lzma2 $(abspath $(ANDROID_ASSETS)/module/koreader.7z) fonts
 	$(ANDROID_LAUNCHER_DIR)/gradlew \
 		--project-dir='$(abspath $(ANDROID_LAUNCHER_DIR))' \
 		$(if $(filter 1,$(GARFREADER_HOME)),--init-script='$(abspath $(ANDROID_DIR)/garfreader-home.gradle)') \

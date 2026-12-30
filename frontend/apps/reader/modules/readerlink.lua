@@ -82,6 +82,7 @@ function ReaderLink:init()
                 overrides = {
                     -- Tap on links have priority over everything (it can
                     -- be disabled with "Tap to follow links" menu item)
+                    "garfreader_reading_controls",
                     "readerhighlight_tap",
                     "tap_top_left_corner",
                     "tap_top_right_corner",
@@ -281,6 +282,7 @@ local function isTapIgnoreExternalLinksEnabled()
 end
 
 local function isFootnoteLinkInPopupEnabled()
+    if Device:isAndroidHome() then return G_reader_settings:nilOrTrue("footnote_link_in_popup") end
     return G_reader_settings:isTrue("footnote_link_in_popup")
 end
 
@@ -1504,6 +1506,10 @@ function ReaderLink:showAsFootnotePopup(link, neglect_current_location)
             self.document:isLinkToFootnote(source_xpointer, target_xpointer, flags, max_text_size)
     if not is_footnote then
         logger.dbg("not a footnote:", reason)
+        return false
+    end
+    -- Let the normal same-page link marker point at the existing note.
+    if Device:isAndroidHome() and self.document:isXPointerInCurrentPage(target_xpointer) then
         return false
     end
     logger.dbg("is a footnote:", reason)

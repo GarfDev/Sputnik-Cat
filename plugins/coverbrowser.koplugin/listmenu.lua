@@ -15,6 +15,7 @@ local LeftContainer = require("ui/widget/container/leftcontainer")
 local LineWidget = require("ui/widget/linewidget")
 local Math = require("optmath")
 local OverlapGroup = require("ui/widget/overlapgroup")
+local ProgressWidget = require("ui/widget/progresswidget")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
@@ -22,11 +23,13 @@ local TextWidget = require("ui/widget/textwidget")
 local UnderlineContainer = require("ui/widget/container/underlinecontainer")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
+local datetime = require("datetime")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local logger = require("logger")
 local util = require("util")
 local _ = require("gettext")
 local N_ = _.ngettext
+local C_ = _.pgettext
 local Screen = Device.screen
 local T = require("ffi/util").template
 local getMenuText = require("ui/widget/menu").getMenuText
@@ -44,6 +47,42 @@ local corner_mark_size = -1
 local corner_mark
 
 local scale_by_size = Screen:scaleBySize(1000000) * (1/1000000)
+
+local function useHistoryLayout(menu)
+    return menu and menu.name == "history" and Device:isAndroidHome()
+end
+
+local function historyDate(timestamp)
+    local date = os.date("*t", timestamp)
+    local today = os.date("*t")
+    if date.year == today.year and date.yday == today.yday then
+        return T(_("Today · %1"), datetime.secondsToHour(timestamp, G_reader_settings:isTrue("twelve_hour_clock")))
+    elseif date.year == today.year then
+        return T(C_("Date string", "%1 %2"), date.day, datetime.shortMonthTranslation[os.date("%b", timestamp)])
+    end
+    return datetime.secondsToDate(timestamp, false)
+end
+
+-- SimpleUI supplies its own renderer for rows with cached metadata.
+local function applySimpleUIHistoryLayout()
+    local book_rows = package.loaded["features/library/sui_book_rows"]
+    if not book_rows or book_rows._garfreader_history_layout then return end
+
+    local build = book_rows.build
+    function book_rows.build(item, dimen, opts)
+        if useHistoryLayout(item.menu) then
+            local props = item.menu.ui.bookinfo.extendProps(opts.bookinfo, item.filepath)
+            opts.bookinfo.title = props.title
+            opts.bookinfo.authors = props.authors
+            opts.settings.progress_bar = opts.settings.progress_bar or "style"
+            if item.entry.time then
+                opts.fileinfo = BD.wrap(historyDate(item.entry.time))
+            end
+        end
+        return build(item, dimen, opts)
+    end
+    book_rows._garfreader_history_layout = true
+end
 
 -- Based on menu.lua's MenuItem
 local ListMenuItem = InputContainer:extend{
@@ -131,6 +170,9 @@ function ListMenuItem:update()
     -- We will be a distinctive widget whether we are a directory,
     -- a known file with image / without image, or a not yet known file
     local widget
+    local history_layout = useHistoryLayout(self.menu)
+    if history_layout then applySimpleUIHistoryLayout() end
+    local history_date = history_layout and self.entry.time and historyDate(self.entry.time)
 
     -- we'll add a VerticalSpan of same size as underline container for balance
     local dimen = Geom:new{
@@ -177,6 +219,10 @@ function ListMenuItem:update()
     local border_size = Size.border.thin
     local max_img_w = dimen.h - 2*border_size -- width = height, squared
     local max_img_h = dimen.h - 2*border_size
+    if history_layout then
+        max_img_w = math.floor(dimen.h * 0.64)
+        max_img_h = dimen.h - Screen:scaleBySize(10)
+    end
     local cover_specs = {
         max_cover_w = max_img_w,
         max_cover_h = max_img_h,
@@ -268,7 +314,7 @@ function ListMenuItem:update()
             local wleft_height
             if self.do_cover_image then
                 wleft_height = dimen.h
-                wleft_width = wleft_height -- make it squared
+                wleft_width = history_layout and (max_img_w + Screen:scaleBySize(12)) or wleft_height
                 if bookinfo.has_cover and not bookinfo.ignore_cover then
                     cover_bb_used = true
                     -- Let ImageWidget do the scaling and give us the final size
@@ -347,6 +393,9 @@ function ListMenuItem:update()
                 local mark = book_info.has_annotations and "\u{2592}  " or "" -- "medium shade"
                 fileinfo_str = mark .. BD.wrap(filetype) .. "  " .. BD.wrap(self.mandatory)
             end
+            if history_date then
+                fileinfo_str = history_date
+            end
             -- right widget, second line
             local pages_str = ""
             if status == "complete" or status == "abandoned" then
@@ -404,6 +453,19 @@ function ListMenuItem:update()
                     fgcolor = fgcolor,
                 }
                 table.insert(wright_items, wpageinfo)
+                if history_layout and type(percent_finished) == "number" and not self.file_deleted then
+                    table.insert(wright_items, VerticalSpan:new{ width = Screen:scaleBySize(4) })
+                    table.insert(wright_items, ProgressWidget:new{
+                        width = Screen:scaleBySize(62),
+                        height = Screen:scaleBySize(4),
+                        percentage = math.max(0, math.min(1, percent_finished)),
+                        bordersize = 0,
+                        margin_v = 0,
+                        margin_h = 0,
+                        bgcolor = Blitbuffer.COLOR_LIGHT_GRAY,
+                        fillcolor = Blitbuffer.COLOR_BLACK,
+                    })
+                end
             end
 
             if #wright_items > 0 then
@@ -422,7 +484,7 @@ function ListMenuItem:update()
             if self.do_cover_image then
                 -- we need less padding, as cover image, most often in
                 -- portrait mode, will provide some padding
-                wmain_left_padding = Screen:scaleBySize(5)
+                wmain_left_padding = Screen:scaleBySize(history_layout and 10 or 5)
             end
             local wmain_right_padding = Screen:scaleBySize(10) -- used only for next calculation
             local wmain_width = dimen.w - wleft_width - wmain_left_padding - wmain_right_padding - wright_width - wright_right_padding
@@ -430,7 +492,7 @@ function ListMenuItem:update()
             local fontname_title = "cfont"
             local fontname_authors = "cfont"
             local fontsize_title = _fontSize(20, 24)
-            local fontsize_authors = _fontSize(18, 22)
+            local fontsize_authors = history_layout and _fontSize(14, 18) or _fontSize(18, 22)
             local wtitle, wauthors
             local title, authors, reduce_font_size
             local fixed_font_size = BookInfoManager:getSetting("fixed_item_font_size")
@@ -445,13 +507,14 @@ function ListMenuItem:update()
                 title = filename_without_suffix -- made out above
                 authors = nil
             else
-                title = bookinfo.title or filename_without_suffix
+                local props = history_layout and self.menu.ui.bookinfo.extendProps(bookinfo, self.filepath) or bookinfo
+                title = props.title or filename_without_suffix
                 -- If multiple authors (crengine separates them with \n), we
                 -- can display them on multiple lines, but limit to 2, and
                 -- append "et al." to the 2nd if there are more.
                 -- If we'll fit 3 lines instead of 2, we can avoid some loops by starting from a lower font size.
                 local lines_nb = (bookinfo.series and series_mode == "series_in_separate_line") and 1 or 2
-                authors, reduce_font_size = self.menu.ui.bookinfo.prettifyAuthors(bookinfo.authors, lines_nb)
+                authors, reduce_font_size = self.menu.ui.bookinfo.prettifyAuthors(props.authors, lines_nb)
             end
             title = BD.auto(title)
             -- add Series metadata if requested
@@ -519,7 +582,7 @@ function ListMenuItem:update()
                     height_adjust = true,
                     height_overflow_show_ellipsis = true,
                     alignment = "left",
-                    fgcolor = fgcolor,
+                    fgcolor = history_layout and Blitbuffer.COLOR_DARK_GRAY or fgcolor,
                 }
             end
             while true do
@@ -641,7 +704,7 @@ function ListMenuItem:update()
                 -- Currently only provided by History, giving the last time read.
                 -- If we have it, we need to build a more complex widget with
                 -- this date on the right
-                local fileinfo_str = self.mandatory
+                local fileinfo_str = history_date or self.mandatory
                 local fontsize_info = _fontSize(14, 18)
                 local wfileinfo = TextWidget:new{
                     text = fileinfo_str,
@@ -877,6 +940,9 @@ function ListMenu:_recalculateDimen()
         self.perpage = Math.round(available_height / portrait_item_height)
     end
 
+    if useHistoryLayout(self) then
+        self.perpage = math.max(1, math.floor(available_height / Screen:scaleBySize(82)))
+    end
     self.page_num = math.ceil(#self.item_table / self.perpage)
     -- fix current page if out of range
     if self.page_num > 0 and self.page > self.page_num then self.page = self.page_num end
@@ -920,7 +986,7 @@ function ListMenu:_updateItemsBuildUI()
     -- Build our list
     local line_widget = LineWidget:new{
         dimen = Geom:new{ w = self.width or self.screen_w, h = Size.line.thin },
-        background = Blitbuffer.COLOR_DARK_GRAY,
+        background = useHistoryLayout(self) and Blitbuffer.COLOR_LIGHT_GRAY or Blitbuffer.COLOR_DARK_GRAY,
     }
     table.insert(self.item_group, line_widget)
     local idx_offset = (self.page - 1) * self.perpage

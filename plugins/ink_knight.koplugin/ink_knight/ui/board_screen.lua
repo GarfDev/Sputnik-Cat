@@ -111,6 +111,7 @@ local BoardScreen = InputContainer:extend{
     palette = false,
     -- Beside each player, what that side has more than the other, and "+n" for the side ahead, as on Lichess: where a game is played or read. Worked out from the position shown (shown_material).
     material = false,
+    tablet_controls = false,
 }
 
 -- The arrows and circles of the lessons in two inks: black for the ones that warn, dark gray for the others.
@@ -561,6 +562,9 @@ function BoardScreen:layout()
     end
     local margin, gap = self:px(6), self:px(6)
     local plate_h, button_h = self:px(Style.PLATE), self:px(Style.BAR)
+    if self.tablet_controls then
+        margin, gap = self:px(12), self:px(10)
+    end
     local status_h = self.status_line and self:px(30) or 0
     -- The black frame holds the coordinates when they show; without them it is a thin edge.
     self.frame = self.coordinates and self:px(18) or self:px(8)
@@ -569,6 +573,9 @@ function BoardScreen:layout()
     local side = self:px(14) + self.frame
     self.square = math.floor(math.min(self.width - 2 * side, room) / 8)
     local board_size = self.square * 8
+    if self.tablet_controls then
+        margin = margin + math.min(self:px(42), math.max(0, math.floor((room - board_size) / 4)))
+    end
     self.board_x = math.floor((self.width - board_size) / 2)
     local plate_x, plate_w = self:px(14), self.width - 2 * self:px(14)
     self.top_bar = { x = plate_x, y = margin, w = plate_w, h = top_h }
@@ -949,7 +956,7 @@ function BoardScreen:button_rects()
         return rects
     end
     local gap = self:px(8)
-    local pad = self:px(10)
+    local pad = self:px(self.tablet_controls and 14 or 10)
     local rect = self.buttons_rect
     local pills = 0
     for _, button in ipairs(buttons) do
@@ -971,7 +978,12 @@ end
 
 -- Each button an outlined box with its icon over its name; a name too long for one line goes alone, wrapped.
 function BoardScreen:paint_buttons(bb)
-    for _, rect in ipairs(self:button_rects()) do
+    local rects = self:button_rects()
+    if self.tablet_controls and #rects > 0 then
+        local first, last = rects[1], rects[#rects]
+        bb:paintRect(first.x, first.y, last.x + last.w - first.x, self:px(1), Style.LIGHT)
+    end
+    for _, rect in ipairs(rects) do
         if rect.pill then
             Draw.pill(bb, rect.x, rect.y, rect.w, rect.h, self.scale, rect.primary)
             local inner = rect.w - self:px(28)
@@ -984,7 +996,9 @@ function BoardScreen:paint_buttons(bb)
         end
         -- A button out of use for now (button.disabled) is drawn in gray, as a row of a page is, and a tap on it does nothing.
         local ink = rect.disabled and Style.DISABLED or BLACK
-        Draw.box(bb, rect.x, rect.y, rect.w, rect.h, self.scale, false, rect.disabled and Style.LIGHT or nil)
+        if not self.tablet_controls then
+            Draw.box(bb, rect.x, rect.y, rect.w, rect.h, self.scale, false, rect.disabled and Style.LIGHT or nil)
+        end
         local icon = rect.icon or BUTTON_ICONS[rect.id]
         local inner = rect.w - self:px(8)
         -- A name that is only a sign, such as "<", says nothing the icon does not.
@@ -1486,14 +1500,15 @@ end
 
 function BoardScreen:paintTo(bb, x, y)
     self.dimen.x, self.dimen.y = x, y
-    bb:paintRect(0, 0, self.width, self.height, Style.PAPER)
+    local background = self.tablet_controls and WHITE or Style.PAPER
+    bb:paintRect(0, 0, self.width, self.height, background)
     -- The game comes from Lichess or from a save. If it cannot be drawn, a short message takes its place, and the
     -- buttons below, with the way back, still work.
     local ok, err = pcall(self.paint_game, self, bb)
     if not ok then
         logger.warn("Ink Knight: could not draw the board", err)
         local bottom = self.buttons_rect.y
-        bb:paintRect(0, 0, self.width, bottom, Style.PAPER)
+        bb:paintRect(0, 0, self.width, bottom, background)
         self:paint_text(bb, self.broken_text or "", REGULAR, 18, self:px(10), 0, self.width - self:px(20), bottom, "center")
     end
     self:paint_buttons(bb)

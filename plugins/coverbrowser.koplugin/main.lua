@@ -1,3 +1,4 @@
+local Device = require("device")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
@@ -96,6 +97,13 @@ function CoverBrowser:init()
         G_reader_settings:makeTrue("coverbrowser_initial_default_setup_done")
     end
 
+    if Device:isAndroidHome() and not G_reader_settings:isTrue("garfreader_history_layout_set") then
+        local mode = BookInfoManager:getSetting("history_display_mode")
+        if not mode or mode == "" or mode == "mosaic_image" then
+            BookInfoManager:saveSetting("history_display_mode", "list_image_meta")
+        end
+        G_reader_settings:makeTrue("garfreader_history_layout_set")
+    end
     self:setupFileManagerDisplayMode(BookInfoManager:getSetting("filemanager_display_mode"))
     CoverBrowser.setupWidgetDisplayMode("history", true)
     CoverBrowser.setupWidgetDisplayMode("collections", true)

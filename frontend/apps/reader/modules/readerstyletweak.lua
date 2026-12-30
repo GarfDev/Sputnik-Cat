@@ -449,6 +449,18 @@ function ReaderStyleTweak:onReadSettings(config)
     -- Default globally enabled style tweaks (for new installations)
     -- are defined in css_tweaks.lua
     self.global_tweaks = G_reader_settings:readSetting("style_tweaks") or CssTweaks.DEFAULT_GLOBAL_STYLE_TWEAKS
+    if Device:isAndroidHome() and not G_reader_settings:isTrue("sputnik_note_defaults_v1") then
+        local prefs = {}
+        for key, value in pairs(self.global_tweaks) do prefs[key] = value end
+        if prefs["footnote-inpage_epub"] and prefs["footnote-inpage_fb2"]
+                and prefs["inpage_footnote_font-size_smaller"] then
+            prefs["footnote-inpage_epub"] = nil
+            prefs["footnote-inpage_fb2"] = nil
+            self.global_tweaks = prefs
+            G_reader_settings:saveSetting("style_tweaks", prefs)
+        end
+        G_reader_settings:saveSetting("sputnik_note_defaults_v1", true)
+    end
     self.book_style_tweak = config:readSetting("book_style_tweak") -- string or nil
     self.book_style_tweak_enabled = config:readSetting("book_style_tweak_enabled")
     self.book_style_tweak_last_edit_pos = config:readSetting("book_style_tweak_last_edit_pos")

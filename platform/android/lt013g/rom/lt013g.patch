@@ -1,0 +1,411 @@
+--- a/build/core/Makefile
++++ b/build/core/Makefile
+@@ -1998,7 +1998,9 @@
+ 	$(hide) mkdir -p $(zip_root)/BOOTABLE_IMAGES
+ 	$(hide) $(ACP) $(INSTALLED_BOOTIMAGE_TARGET) $(zip_root)/BOOTABLE_IMAGES/
+ ifneq ($(BOARD_USES_RECOVERY_AS_BOOT),true)
++ifneq ($(TARGET_PRODUCT),lineage_lt013g)
+ 	$(hide) $(ACP) $(INSTALLED_RECOVERYIMAGE_TARGET) $(zip_root)/BOOTABLE_IMAGES/
++endif
+ endif
+ ifdef BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE
+ 	@# Contents of the vendor image
+--- a/device/samsung/lt01-common/bluetooth/auto_pair_devlist.conf
++++ b/device/samsung/lt01-common/bluetooth/auto_pair_devlist.conf
+@@ -18,10 +18,6 @@
+ # Blacklisting by Partial Name (if name starts with)
+ PartialNameBlacklist=BMW,Audi,Parrot,Car,CAR
+ 
+-# Fixed PIN keyboard blacklist. Keyboards should have variable PIN
+-# The keyboards below have a fixed PIN of 0000, so we will auto pair.
+-# Note the reverse logic in this case compared to other's in this file
+-# where its a blacklist for not auto pairing.
+-FixedPinZerosKeyboardBlacklist=00:0F:F6
++# Never auto-pair fixed-PIN keyboards.
+ 
+ # Blacklisting by addition of the address during usage
+--- a/device/samsung/lt01-common/common.mk
++++ b/device/samsung/lt01-common/common.mk
+@@ -56,10 +56,6 @@
+ # Camera
+ PRODUCT_COPY_FILES += \
+     $(COMMON_PATH)/configs/80cfw:system/etc/init.d/80cfw
+-
+-# Prebuilt Snap
+-PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/prebuilt/Snap.apk:system/priv-app/Snap/Snap.apk
+ 
+ # GPS
+ PRODUCT_COPY_FILES += \
+@@ -153,10 +149,10 @@
+ 
+ # Bluetooth
+ PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/bluetooth/auto_pair_devlist.conf:system/etc/bluetooth/auto_pair_devlist.conf \
+-    $(LOCAL_PATH)/bluetooth/bt_did.conf:system/etc/bluetooth/bt_did.conf \
+-    $(LOCAL_PATH)/bluetooth/bt_stack.conf:system/etc/bluetooth/bt_stack.conf \
+-    $(LOCAL_PATH)/bluetooth/bt_vendor.conf:system/etc/bluetooth/bt_vendor.conf
++    $(COMMON_PATH)/bluetooth/auto_pair_devlist.conf:system/etc/bluetooth/auto_pair_devlist.conf \
++    $(COMMON_PATH)/bluetooth/bt_did.conf:system/etc/bluetooth/bt_did.conf \
++    $(COMMON_PATH)/bluetooth/bt_stack.conf:system/etc/bluetooth/bt_stack.conf \
++    $(COMMON_PATH)/bluetooth/bt_vendor.conf:system/etc/bluetooth/bt_vendor.conf
+ 
+ # Live Wallpapers
+ PRODUCT_PACKAGES += \
+--- a/device/samsung/lt01-common/rootdir/init.smdk4x12.rc
++++ b/device/samsung/lt01-common/rootdir/init.smdk4x12.rc
+@@ -321,8 +321,6 @@
+     mkdir /data/system/hdcp2 0775 system system
+ 
+     # h2k permission
+-    chown radio system /efs/redata.bin
+-    chmod 0644 /efs/h2k.dat
+     mkdir /data/misc/radio/hatp 0775 radio system
+ 
+     # Flash storage isn't a good entropy source, and only causes locking
+@@ -361,8 +359,6 @@
+     chown system system /sys/class/mdnie/mdnie/accessibility
+     chown system system /sys/class/mdnie/mdnie/cabc
+ 
+-    chown radio system /efs
+-    chmod 0771 /efs
+ 
+     # OTG_TEST
+     chown system radio /sys/class/host_notify/usb_otg/booster
+@@ -393,30 +389,18 @@
+ 
+ # MACloader
+     rm /data/.cid.info
+-    rm /efs/wifi/.mac.info
+-    copy /efs/wifi/.mac.cob /efs/wifi/.mac.info
+-    chown system system /efs/wifi/.mac.cob
+-    chown system system /efs/wifi/.mac.info
+-    chmod 0666 /efs/wifi/.mac.cob
+-    chmod 0666 /efs/wifi/.mac.info
+     write /data/.cid.info 0
+     chown system root /data/.cid.info
+     chmod 0666 /data/.cid.info
+ 
+     # restore selinux label on certain partitions
+-    restorecon_recursive /efs
+ 
+     # give system access to wpa_supplicant.conf for backup and restore
+     mkdir /data/misc/wifi 0770 wifi system
+-    mkdir /efs/wifi 0775 radio system
+-    mkdir /efs/bluetooth 0775 radio system
+-    mkdir /efs/imei 0775 radio system
+     chmod 0660 /data/misc/wifi/wpa_supplicant.conf
+     mkdir /data/misc/wifi/sockets 0770 wifi wifi
+     mkdir /data/misc/dhcp 0775 dhcp dhcp
+     chown dhcp dhcp /data/misc/dhcp
+-    chown system system /efs/wifi/.mac.info
+-    chmod 0664 /efs/wifi/.mac.info
+ 
+     # permissions for bluetooth.
+     setprop ro.bt.bdaddr_path "/efs/bluetooth/bt_addr"
+@@ -445,24 +429,8 @@
+     chmod 0775 /data/anr
+ 
+     # TZPR 2
+-    mkdir /efs/drm 0775
+-    chown drm system /efs/drm
+-    chmod 0775 /efs/drm
+-    mkdir /efs/drm/playready 0775
+-    chown drm system /efs/drm/playready
+-    chmod 0775 /efs/drm/playready
+ 
+     # DivX DRM
+-    mkdir /efs/.files 0775
+-    mkdir /efs/.files/.dx1 0775
+-    mkdir /efs/.files/.dm33 0775
+-    mkdir /efs/.files/.mp301 0775
+-    chown media system /efs/.files/.dx1
+-    chown media system /efs/.files/.dm33
+-    chown media system /efs/.files/.mp301
+-    chmod 0775 /efs/.files/.dx1
+-    chmod 0775 /efs/.files/.dm33
+-    chmod 0775 /efs/.files/.mp301
+ 
+     # MTP permission
+     chmod 0660 /dev/usb_mtp_gadget
+--- a/device/samsung/lt013g/BoardConfig.mk
++++ b/device/samsung/lt013g/BoardConfig.mk
+@@ -40,3 +40,6 @@
+ # Recovery
+ TARGET_RECOVERY_FSTAB := device/samsung/lt013g/rootdir/fstab.smdk4x12
+ RECOVERY_FSTAB_VERSION := 2
++
++# Dedicated recovery partition. Single-step update only.
++TARGET_NO_TWO_STEP_RECOVERY := true
+--- a/device/samsung/lt013g/lineage.mk
++++ b/device/samsung/lt013g/lineage.mk
+@@ -1,5 +1,7 @@
+ # Release name
+ PRODUCT_RELEASE_NAME := lt013g
++
++PRODUCT_LOCALES := vi_VN
+ 
+ # Inherit device configuration
+ $(call inherit-product, device/samsung/lt01-common/common.mk)
+@@ -19,8 +21,5 @@
+ PRODUCT_MANUFACTURER := samsung
+ 
+ # Set build fingerprint / ID / Product Name ect.
+-PRODUCT_BUILD_PROP_OVERRIDES += \
+-PRODUCT_NAME=lt013gxx \
+-TARGET_DEVICE=lt013g \
+-BUILD_FINGERPRINT="samsung/lt013gxx/lt013g:4.4.2/KOT49H/T311XXUBNHA:user/release-keys" \
+-PRIVATE_BUILD_DESC="lt013gxx-user 4.4.2 KOT49H T311XXUBNHA release-keys"
++
++$(call inherit-product, vendor/garfreader/product.mk)
+--- a/device/samsung/lt013g/rootdir/fstab.smdk4x12
++++ b/device/samsung/lt013g/rootdir/fstab.smdk4x12
+@@ -5,7 +5,7 @@
+ # data partition must be located at the bottom for supporting device encryption
+ 
+ /dev/block/platform/dw_mmc/by-name/SYSTEM      /system              ext4      ro,noatime                                                                        wait
+-/dev/block/platform/dw_mmc/by-name/EFS         /efs                 ext4      noatime,nosuid,nodev,journal_async_commit,errors=panic                            wait,check
++/dev/block/platform/dw_mmc/by-name/EFS /efs ext4 ro,noload,noatime,nosuid,nodev,noexec,errors=panic wait
+ /dev/block/platform/dw_mmc/by-name/CACHE       /cache               ext4      noatime,nosuid,nodev,journal_async_commit,errors=panic                            wait,check
+ /dev/block/platform/dw_mmc/by-name/USERDATA    /data                ext4      noatime,nosuid,nodev,noauto_da_alloc,journal_async_commit,errors=panic            wait,check,encryptable=footer
+ 
+--- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -1900,6 +1900,23 @@
+         }
+     }
+ 
++    private boolean garfReading() {
++        final WindowState w = mFocusedWindow;
++        if (!android.os.SystemProperties.getBoolean("ro.garf.reader", false)
++                || w == null || !"org.koreader.launcher".equals(w.getOwningPackage())
++                || w.getAttrs() == null || w.getAttrs().type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION
++                || (mLastSystemUiFlags & 0x1004) != 0x1004
++                || mAccessibilityManager == null || mAccessibilityManager.isEnabled()
++                || keyguardOn() || !isUserSetupComplete()) return false;
++        try {
++            return ActivityManagerNative.getDefault() != null
++                    && !ActivityManagerNative.getDefault().isInLockTaskMode()
++                    && w == mFocusedWindow;
++        } catch (RemoteException e) {
++            return false;
++        }
++    }
++
+     private void performKeyAction(int behavior, KeyEvent event) {
+         switch (behavior) {
+             case KEY_ACTION_NOTHING:
+@@ -1908,7 +1925,8 @@
+                 triggerVirtualKeypress(KeyEvent.KEYCODE_MENU);
+                 break;
+             case KEY_ACTION_APP_SWITCH:
+-                toggleRecentApps();
++                if (garfReading()) triggerVirtualKeypress(KeyEvent.KEYCODE_MENU);
++                else toggleRecentApps();
+                 break;
+             case KEY_ACTION_SEARCH:
+                 launchAssistAction(null, event.getDeviceId());
+@@ -7321,6 +7339,7 @@
+     };
+ 
+     private void requestTransientBars(WindowState swipeTarget) {
++        if (garfReading()) return;
+         synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
+             if (!isUserSetupComplete()) {
+                 // Swipe-up for navigation bar is disabled during setup
+--- a/hardware/samsung/macloader/macloader.c
++++ b/hardware/samsung/macloader/macloader.c
+@@ -152,6 +152,9 @@
+ 
+     /* open mac addr file */
+     file = fopen(MACADDR_PATH, "r");
++    if (!file && access("/efs/wifi/.mac.cob", R_OK) == 0) {
++        file = fopen("/efs/wifi/.mac.cob", "r");
++    }
+     if (file == 0) {
+         fprintf(stderr, "open(%s) failed\n", MACADDR_PATH);
+         ALOGE("Can't open %s\n", MACADDR_PATH);
+--- a/kernel/samsung/smdk4x12/arch/arm/configs/lineage_lt013g_defconfig
++++ b/kernel/samsung/smdk4x12/arch/arm/configs/lineage_lt013g_defconfig
+@@ -798,7 +798,7 @@
+ # CONFIG_USE_OF is not set
+ CONFIG_ZBOOT_ROM_TEXT=0
+ CONFIG_ZBOOT_ROM_BSS=0
+-CONFIG_CMDLINE="console=ttySAC3,115200 consoleblank=0 androidboot.hardware=smdk4x12 androidboot.selinux=permissive"
++CONFIG_CMDLINE="console=ttySAC3,115200 consoleblank=0 androidboot.hardware=smdk4x12 androidboot.selinux=enforcing"
+ # CONFIG_CMDLINE_FROM_BOOTLOADER is not set
+ CONFIG_CMDLINE_EXTEND=y
+ # CONFIG_CMDLINE_FORCE is not set
+--- a/packages/apps/Settings/Android.mk
++++ b/packages/apps/Settings/Android.mk
+@@ -37,6 +37,7 @@
+     frameworks/support/v7/appcompat/res \
+     frameworks/support/v7/recyclerview/res
+ 
++LOCAL_JAVA_LANGUAGE_VERSION := 1.8
+ LOCAL_PACKAGE_NAME := Settings
+ LOCAL_CERTIFICATE := platform
+ LOCAL_PRIVILEGED_MODULE := true
+--- a/packages/apps/Settings/src/com/android/settings/bluetooth/BluetoothPairingDialog.java
++++ b/packages/apps/Settings/src/com/android/settings/bluetooth/BluetoothPairingDialog.java
+@@ -165,9 +165,9 @@
+                     return;
+                 }
+                 if (mType == BluetoothDevice.PAIRING_VARIANT_DISPLAY_PASSKEY) {
+-                    mPairingKey = String.format("%06d", pairingKey);
++                    mPairingKey = String.format(Locale.US, "%06d", pairingKey);
+                 } else {
+-                    mPairingKey = String.format("%04d", pairingKey);
++                    mPairingKey = String.format(Locale.US, "%04d", pairingKey);
+                 }
+                 createDisplayPasskeyOrPinDialog();
+                 popTimedout();
+@@ -376,18 +376,11 @@
+         p.mTitle = getString(R.string.bluetooth_pairing_request,
+                 mCachedDeviceManager.getName(mDevice));
+         p.mView = createView();
++        p.mPositiveButtonText = getString(R.string.bluetooth_pairing_accept);
++        p.mPositiveButtonListener = this;
+         p.mNegativeButtonText = getString(android.R.string.cancel);
+         p.mNegativeButtonListener = this;
+         setupAlert();
+-
+-        // Since its only a notification, send an OK to the framework,
+-        // indicating that the dialog has been displayed.
+-        if (mType == BluetoothDevice.PAIRING_VARIANT_DISPLAY_PASSKEY) {
+-            mDevice.setPairingConfirmation(true);
+-        } else if (mType == BluetoothDevice.PAIRING_VARIANT_DISPLAY_PIN) {
+-            byte[] pinBytes = BluetoothDevice.convertPinToBytes(mPairingKey);
+-            mDevice.setPin(pinBytes);
+-        }
+     }
+ 
+     @Override
+@@ -432,8 +425,12 @@
+                 break;
+ 
+             case BluetoothDevice.PAIRING_VARIANT_DISPLAY_PASSKEY:
++                mDevice.setPairingConfirmation(true);
++                break;
+             case BluetoothDevice.PAIRING_VARIANT_DISPLAY_PIN:
+-                // Do nothing.
++                byte[] displayPin = BluetoothDevice.convertPinToBytes(mPairingKey);
++                if (displayPin != null) mDevice.setPin(displayPin);
++                else onCancel();
+                 break;
+ 
+             case BluetoothDevice.PAIRING_VARIANT_OOB_CONSENT:
+@@ -511,4 +508,12 @@
+             }
+         }
+     };
++
++    @Override
++    protected void onPostCreate(android.os.Bundle savedInstanceState) {
++        super.onPostCreate(savedInstanceState);
++        if (android.os.SystemProperties.getBoolean("ro.garf.reader", false) && !isFinishing()) {
++            GarfPairingSkin.attach(this);
++        }
++    }
+ }
+--- a/vendor/cm/config/common.mk
++++ b/vendor/cm/config/common.mk
+@@ -90,9 +90,14 @@
+ include vendor/cm/config/twrp.mk
+ endif
+ 
++ifeq ($(TARGET_PRODUCT),lineage_lt013g)
++PRODUCT_COPY_FILES += vendor/garfreader/bootanimation.zip:system/media/bootanimation.zip
++else
+ # Bootanimation
+ PRODUCT_PACKAGES += \
+     bootanimation.zip
++
++endif
+ 
+ # Required CM packages
+ PRODUCT_PACKAGES += \
+@@ -324,10 +329,13 @@
+     ro.modversion=$(LINEAGE_VERSION) \
+     ro.cmlegal.url=https://lineageos.org/legal
+ 
++ifneq ($(TARGET_PRODUCT),lineage_lt013g)
+ PRODUCT_EXTRA_RECOVERY_KEYS += \
+     vendor/cm/build/target/product/security/lineage
+ 
+ -include vendor/cm-priv/keys/keys.mk
++
++endif
+ 
+ CM_DISPLAY_VERSION := $(LINEAGE_VERSION)
+ 
+--- a/system/extras/ext4_utils/allocate.c
++++ b/system/extras/ext4_utils/allocate.c
+@@ -277,6 +277,11 @@
+ 	bg->bitmaps = calloc(info.block_size, 2);
+ 	bg->block_bitmap = bg->bitmaps;
+ 	bg->inode_bitmap = bg->bitmaps + info.block_size;
++    /* Mark the bits beyond s_inodes_per_group unavailable. No real inode changes. */
++    if (info.inodes_per_group > info.block_size * 8)
++        error("inode bitmap cannot represent this group");
++    for (u32 bit = info.inodes_per_group; bit < info.block_size * 8; ++bit)
++        bg->inode_bitmap[bit / 8] |= (u8)(1u << (bit % 8));
+ 
+ 	bg->header_blocks = header_blocks;
+ 	bg->first_block = aux_info.first_data_block + i * info.blocks_per_group;
+--- a/build/tools/releasetools/common.py
++++ b/build/tools/releasetools/common.py
+@@ -426,12 +426,22 @@
+     else:
+       cmd = ["mkbootfs", os.path.join(sourcedir, "RAMDISK")]
+     p1 = Run(cmd, stdout=subprocess.PIPE)
+-    p2 = Run(["minigzip"], stdin=p1.stdout, stdout=ramdisk_img.file.fileno())
++    compressor = ["minigzip"]
++    # BoardCommonConfig.mk: LZMA_RAMDISK_TARGETS := recovery
++    if (os.environ.get("GARF_LZMA_PRODUCT") == "lineage_lt013g" and
++        os.path.basename(sourcedir) == "RECOVERY"):
++      import hashlib
++      fstab = os.path.join(sourcedir, "RAMDISK", "etc", "recovery.fstab")
++      with open(fstab, "rb") as f:
++        if hashlib.sha256(f.read()).hexdigest() != "9b26492214ec2c5574609a4c91ec575bef50f684e1b48fc618fc85597fb72565":
++          raise ExternalError("Unexpected recovery fstab for lt013g")
++      compressor = ["lzma", "-f", "-c"]
++    p2 = Run(compressor, stdin=p1.stdout, stdout=ramdisk_img.file.fileno())
+ 
+     p2.wait()
+     p1.wait()
+     assert p1.returncode == 0, "mkbootfs of %s ramdisk failed" % (sourcedir,)
+-    assert p2.returncode == 0, "minigzip of %s ramdisk failed" % (sourcedir,)
++    assert p2.returncode == 0, "compression of %s ramdisk failed" % (sourcedir,)
+ 
+     return ramdisk_img
+ 
+--- a/build/tools/releasetools/sign_target_files_apks.py
++++ b/build/tools/releasetools/sign_target_files_apks.py
+@@ -208,7 +208,8 @@
+           f.write(data)
+ 
+   for info in input_tf_zip.infolist():
+-    if info.filename.startswith("IMAGES/"):
++    if (info.filename.startswith("IMAGES/") or
++        (OPTIONS.replace_ota_keys and info.filename.startswith("BOOTABLE_IMAGES/"))):
+       continue
+ 
+     data = input_tf_zip.read(info.filename)
+@@ -260,6 +261,7 @@
+     # Don't copy OTA keys if we're replacing them.
+     elif (OPTIONS.replace_ota_keys and
+           info.filename in (
++              "META/releasekey.txt",
+               "BOOT/RAMDISK/res/keys",
+               "BOOT/RAMDISK/etc/update_engine/update-payload-key.pub.pem",
+               "RECOVERY/RAMDISK/res/keys",
+@@ -499,6 +501,8 @@
+   data, _ = p.communicate()
+   if p.returncode == 0:
+     common.ZipWriteStr(output_tf_zip, "META/releasekey.txt", data)
++  else:
++    raise common.ExternalError("Cannot produce release certificate metadata")
+ 
+   # SystemUpdateActivity uses the x509.pem version of the keys, but
+   # put into a zipfile system/etc/security/otacerts.zip.

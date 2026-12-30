@@ -100,7 +100,7 @@ function ReaderView:init()
         temp = {},
         saved_drawer = "lighten",
         -- NOTE: Unfortunately, yellow tends to look like absolute ass on Kaleido panels...
-        saved_color = Screen:isColorEnabled() and "yellow" or "gray",
+        saved_color = Screen:isColorEnabled() and (Device:isAndroidHome() and "olive" or "yellow") or "gray",
     }
     self.page_states = {}
     self.page_gap = {

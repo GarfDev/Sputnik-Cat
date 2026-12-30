@@ -531,6 +531,18 @@ ReaderFooter.default_settings = {
 
 function ReaderFooter:init()
     self.settings = G_reader_settings:readSetting("footer", self.default_settings)
+    if Device:isAndroidHome() and not G_reader_settings:isTrue("sputnik_footer_v1") then
+        local opts = self.settings
+        if opts.progress_style_thick_height == 7 and opts.progress_style_thin_height == 3
+                and opts.progress_margin_width == self.default_settings.progress_margin_width
+                and opts.progress_bar_position == "alongside" and not opts.progress_margin then
+            opts.progress_margin = true
+            opts.progress_style_thin = true
+            if opts.container_bottom_padding == 1 then opts.container_bottom_padding = 9 end
+        end
+        G_reader_settings:saveSetting("footer", opts)
+        G_reader_settings:makeTrue("sputnik_footer_v1")
+    end
     self.settings.text_font_face_index = self.settings.text_font_face_index or self.default_settings.text_font_face_index
 
     self.additional_footer_content = {} -- array, where additional header content can be inserted.
@@ -572,6 +584,7 @@ function ReaderFooter:init()
     end
     self.footer_text_face = Font:getFace(self.settings.text_font_face, self.settings.text_font_size, self.settings.text_font_face_index)
     self.footer_text = TextWidget:new{
+        fgcolor = Device:isAndroidHome() and Blitbuffer.Color8(85) or Blitbuffer.COLOR_BLACK,
         text = "",
         face = self.footer_text_face,
         bold = self.settings.text_font_bold,
@@ -579,7 +592,19 @@ function ReaderFooter:init()
     -- all width related values will be initialized in self:resetLayout()
     self.text_width = 0
     self.footer_text.height = 0
-    self.progress_bar = ProgressWidget:new{
+    local Bar = ProgressWidget
+    if Device:isAndroidHome() then
+        Bar = ProgressWidget:extend{}
+        function Bar:paintTo(bb, x, y)
+            self.bordercolor = Blitbuffer.Color8(Screen.night_mode and 184 or 211)
+            self.bgcolor = self.bordercolor
+            self.fillcolor = Blitbuffer.Color8(Screen.night_mode and 63 or 82)
+            self.margin_v, self.margin_h = 0, 0
+            self.bordersize = 0
+            ProgressWidget.paintTo(self, bb, x, y)
+        end
+    end
+    self.progress_bar = Bar:new{
         width = nil,
         height = nil,
         percentage = nil,
@@ -2284,6 +2309,7 @@ function ReaderFooter:updateFooterFont()
     self.footer_text_face = Font:getFace(self.settings.text_font_face, self.settings.text_font_size, self.settings.text_font_face_index)
     self.footer_text:free()
     self.footer_text = TextWidget:new{
+        fgcolor = Device:isAndroidHome() and Blitbuffer.Color8(85) or Blitbuffer.COLOR_BLACK,
         text = self.footer_text.text,
         face = self.footer_text_face,
         bold = self.settings.text_font_bold,

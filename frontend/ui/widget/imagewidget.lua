@@ -546,6 +546,11 @@ function ImageWidget:paintTo(bb, x, y)
         end
     end
     if do_alpha then
+        -- Preserve the destination under transparent pixels. The matching
+        -- inversion after composition protects the original picture colors.
+        if Screen.night_mode and self.original_in_nightmode and not self.is_icon then
+            bb:invertRect(x, y, size.w, size.h)
+        end
         --- @note: MuPDF feeds us premultiplied alpha (and we don't care w/ GifLib, as alpha is all or nothing),
         ---        while NanoSVG feeds us straight alpha.
         ---        SVG icons are currently flattened at caching time, so we'll only go through the straight alpha

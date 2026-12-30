@@ -37,6 +37,7 @@ local IconButton = InputContainer:extend{
 function IconButton:init()
     self.image = IconWidget:new{
         icon = self.icon,
+        alpha = self.alpha,
         rotation_angle = self.icon_rotation_angle,
         width = self.width,
         height = self.height,

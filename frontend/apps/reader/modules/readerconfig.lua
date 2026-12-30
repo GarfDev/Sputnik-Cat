@@ -187,6 +187,35 @@ end
 
 function ReaderConfig:onReadSettings(config)
     self.configurable:loadSettings(config, self.options.prefix.."_")
+    if Device:isAndroidHome() and self.options == CreOptions and not config:isTrue("sputnik_print_v2") then
+        local c = self.configurable
+        local side, words = c.h_page_margins, c.word_spacing
+        local old = side and side[1] == side[2] and c.t_page_margin == c.b_page_margin and
+            ((side[1] == 10 and c.t_page_margin == 15 and c.line_spacing == 100) or
+             (side[1] == 30 and c.t_page_margin == 20 and c.line_spacing == 115))
+        if old and c.font_size == 22 and words and words[1] == 95 and words[2] == 75
+                and config:readSetting("font_face") == "Noto Serif"
+                and not G_reader_settings:has("cre_font") then
+            local untouched = true
+            for _, k in ipairs({"h_page_margins","t_page_margin","b_page_margin","line_spacing","word_spacing","font_size"}) do
+                if G_reader_settings:has("copt_" .. k) then untouched = false end
+            end
+            if untouched then
+                c.h_page_margins, c.t_page_margin, c.b_page_margin = {50,50}, 30, 30
+                c.line_spacing, c.word_spacing, c.font_size = 115, {100,90}, 22
+                config:saveSetting("font_face", "Source Serif 4")
+            end
+        end
+        -- Early test build used a taller line box. Match only its exact preset.
+        if config:isTrue("sputnik_print_v1") and side and side[1] == 50 and side[2] == 50
+                and c.t_page_margin == 30 and c.b_page_margin == 30
+                and c.font_size == 24 and c.line_spacing == 120 and words and words[1] == 100 and words[2] == 90
+                and config:readSetting("font_face") == "Source Serif 4"
+                and not G_reader_settings:has("copt_font_size") and not G_reader_settings:has("copt_line_spacing") then
+            c.font_size, c.line_spacing = 22, 115
+        end
+        config:makeTrue("sputnik_print_v2")
+    end
     local config_panel_index = config:readSetting("config_panel_index")
     if config_panel_index then
         config_panel_index = math.min(config_panel_index, #self.options)

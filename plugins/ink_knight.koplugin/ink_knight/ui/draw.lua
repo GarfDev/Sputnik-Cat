@@ -11,6 +11,12 @@ local Style = require("ink_knight/ui/style")
 
 local Screen = Device.screen
 local Draw = {}
+-- Colors for the Android window, which applies the final inversion.
+Draw.night_accent = Blitbuffer.ColorRGB32(191,214,152,255):invert()
+Draw.night_panel = Blitbuffer.Color8(226)
+Draw.night_edge = Blitbuffer.Color8(181)
+Draw.night_ink = Blitbuffer.Color8(12)
+
 
 local PLUGIN_DIR = debug.getinfo(1, "S").source:gsub("^@", ""):gsub("/ink_knight/ui/draw%.lua$", "")
 
@@ -22,6 +28,15 @@ end
 function Draw.card(bb, x, y, w, h, scale, solid)
     local shadow = round(Style.CARD_SHADOW * scale)
     local radius = round(Style.CARD_RADIUS * scale)
+    if Screen.night_mode then
+        if solid then
+            bb:paintRoundedRectRGB32(x, y, w, h, Draw.night_accent, radius)
+        else
+            bb:paintRoundedRect(x, y, w, h, Draw.night_panel, radius)
+            bb:paintBorder(x, y, w, h, 1, Draw.night_edge, radius)
+        end
+        return
+    end
     bb:paintRoundedRect(x + shadow, y + shadow, w, h, Style.MID, radius)
     bb:paintRoundedRect(x, y, w, h, solid and Style.BLACK or Style.WHITE, radius)
     bb:paintBorder(x, y, w, h, math.max(1, round(Style.CARD_BORDER * scale)), Style.BLACK, radius)
@@ -30,6 +45,15 @@ end
 -- A pill: a button, a clock or a choice; solid in black, or white with a black border.
 function Draw.pill(bb, x, y, w, h, scale, solid)
     local radius = math.floor(h / 2)
+    if Screen.night_mode then
+        if solid then
+            bb:paintRoundedRectRGB32(x, y, w, h, Draw.night_accent, radius)
+        else
+            bb:paintRoundedRect(x, y, w, h, Draw.night_panel, radius)
+            bb:paintBorder(x, y, w, h, math.max(1,round(scale)), Draw.night_edge, radius)
+        end
+        return
+    end
     bb:paintRoundedRect(x, y, w, h, solid and Style.BLACK or Style.WHITE, radius)
     if not solid then
         bb:paintBorder(x, y, w, h, math.max(1, round(Style.BUTTON_BORDER * scale)), Style.BLACK, radius)
